@@ -1,0 +1,77 @@
+import 'package:path/path.dart';
+import 'package:sqflite/sqflite.dart';
+
+class DatabaseHelper {
+  DatabaseHelper._();
+
+  static final DatabaseHelper instance = DatabaseHelper._();
+
+  static Database? _database;
+
+  Future<Database> get database async {
+    if (_database != null) {
+      return _database!;
+    }
+
+    _database = await _initDatabase();
+
+    return _database!;
+  }
+
+  Future<Database> _initDatabase() async {
+    final databasePath = await getDatabasesPath();
+
+    final path = join(databasePath, 'controle_financeiro.db');
+
+    return await openDatabase(
+      path,
+      version: 1,
+      onCreate: _onCreate,
+    );
+  }
+
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute(_createCategorias);
+
+    await db.execute(_createTransacoes);
+
+    await db.execute(_createRecorrencias);
+  }
+
+  static const String _createCategorias = '''
+    CREATE TABLE categorias (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL,
+      icone INTEGER NOT NULL,
+      cor INTEGER NOT NULL,
+      tipo TEXT NOT NULL
+    );
+  ''';
+
+  static const String _createTransacoes = '''
+    CREATE TABLE transacoes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      descricao TEXT NOT NULL,
+      valor REAL NOT NULL,
+      data TEXT NOT NULL,
+      categoriaId INTEGER NOT NULL,
+      tipo TEXT NOT NULL,
+      pago INTEGER NOT NULL DEFAULT 0,
+      recorrente INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (categoriaId) REFERENCES categorias(id)
+    );
+  ''';
+
+  static const String _createRecorrencias = '''
+    CREATE TABLE recorrencias (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      descricao TEXT NOT NULL,
+      valor REAL NOT NULL,
+      categoriaId INTEGER NOT NULL,
+      tipo TEXT NOT NULL,
+      dia INTEGER NOT NULL,
+      ativo INTEGER NOT NULL DEFAULT 1,
+      FOREIGN KEY (categoriaId) REFERENCES categorias(id)
+    );
+  ''';
+}
