@@ -5,6 +5,8 @@ import 'core/theme/app_theme.dart';
 import 'views/main_screen.dart';
 import 'dart:io';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:provider/provider.dart';
+import 'package:finances_pro/viewmodels/categoria_viewmodel.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,8 +18,18 @@ Future<void> main() async {
   }
 
   await DatabaseHelper.instance.database;
+  await DatabaseHelper.instance.inicializarDadosPadrao();
 
-  runApp(const FinancesProApp());
+  runApp(
+  MultiProvider(
+    providers: [
+      ChangeNotifierProvider(
+        create: (_) => CategoriaViewModel()..carregarCategorias(),
+      ),
+    ],
+    child: const FinancesProApp(),
+  ),
+);
 }
 
 class FinancesProApp extends StatelessWidget {
@@ -35,3 +47,4 @@ class FinancesProApp extends StatelessWidget {
     );
   }
 }
+

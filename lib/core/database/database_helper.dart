@@ -1,5 +1,6 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import '../../repositories/categoria_repository.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
@@ -36,6 +37,15 @@ class DatabaseHelper {
     await db.execute(_createTransacoes);
 
     await db.execute(_createRecorrencias);
+  }
+  Future<void> inicializarDadosPadrao() async {
+  final categoriaRepository = CategoriaRepository();
+
+  final isEmpty = await categoriaRepository.isEmpty();
+
+  if (isEmpty) {
+    await categoriaRepository.inserirCategoriasPadrao();
+  }
   }
 
   static const String _createCategorias = '''
@@ -74,4 +84,5 @@ class DatabaseHelper {
       FOREIGN KEY (categoriaId) REFERENCES categorias(id)
     );
   ''';
+
 }
