@@ -26,7 +26,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 5,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -56,6 +56,15 @@ class DatabaseHelper {
         await db.execute('UPDATE categorias SET isPadrao = padrao');
       }
     }
+
+    if (oldVersion < 4) {
+      final columns = await db.rawQuery('PRAGMA table_info(transacoes)');
+      final hasTransacoes = columns.any((column) => column['name'] == 'id');
+
+      if (!hasTransacoes) {
+        await db.execute(_createTransacoes);
+      }
+    }
   }
 
   Future<void> inicializarDadosPadrao() async {
@@ -66,6 +75,9 @@ class DatabaseHelper {
     if (isEmpty) {
       await categoriaRepository.inserirCategoriasPadrao();
     }
+
+    // Sempre verifica e insere categorias de receita se faltarem
+    await categoriaRepository.verificarEInserirCategoriasReceita();
   }
 
   static const String _createCategorias = '''

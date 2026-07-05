@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:provider/provider.dart';
 import 'package:finances_pro/viewmodels/categoria_viewmodel.dart';
+import 'package:finances_pro/viewmodels/transacao_viewmodel.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,15 +22,18 @@ Future<void> main() async {
   await DatabaseHelper.instance.inicializarDadosPadrao();
 
   runApp(
-  MultiProvider(
-    providers: [
-      ChangeNotifierProvider(
-        create: (_) => CategoriaViewModel()..carregarCategorias(),
-      ),
-    ],
-    child: const FinancesProApp(),
-  ),
-);
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(
+          create: (_) => CategoriaViewModel()..carregarCategorias(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => TransacaoViewModel()..carregarTransacoes(),
+        ),
+      ],
+      child: const FinancesProApp(),
+    ),
+  );
 }
 
 class FinancesProApp extends StatelessWidget {

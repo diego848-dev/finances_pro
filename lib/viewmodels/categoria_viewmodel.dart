@@ -19,6 +19,11 @@ class CategoriaViewModel extends ChangeNotifier {
 
     _categorias = await _repository.listar();
 
+    debugPrint('[DEBUG ViewModel] Categorias carregadas: ${_categorias.length}');
+    for (var cat in _categorias) {
+      debugPrint('  [DEBUG] ${cat.nome} - tipo: ${cat.tipo}, isPadrao: ${cat.isPadrao}');
+    }
+
     _isLoading = false;
     notifyListeners();
   }

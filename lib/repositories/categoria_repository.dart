@@ -26,7 +26,14 @@ class CategoriaRepository {
       orderBy: 'nome ASC',
     );
 
-    return maps.map((map) => CategoriaModel.fromMap(map)).toList();
+    final result = maps.map((map) => CategoriaModel.fromMap(map)).toList();
+    
+    print('[DEBUG Repository] Categorias listadas do banco: ${result.length}');
+    for (var cat in result) {
+      print('  [DB] ${cat.nome} - tipo: ${cat.tipo}');
+    }
+
+    return result;
   }
 
   /// Buscar categoria pelo ID
@@ -151,14 +158,106 @@ class CategoriaRepository {
         tipo: "Despesa",
         isPadrao: true,
       ),
+      CategoriaModel(
+        nome: "Salário",
+        icone: 0xe3d5,
+        cor: 0xFF66BB6A,
+        tipo: "Receita",
+        isPadrao: true,
+      ),
+      CategoriaModel(
+        nome: "Freelance",
+        icone: 0xe334,
+        cor: 0xFF29B6F6,
+        tipo: "Receita",
+        isPadrao: true,
+      ),
+      CategoriaModel(
+        nome: "Investimentos",
+        icone: 0xe54e,
+        cor: 0xFFFFA726,
+        tipo: "Receita",
+        isPadrao: true,
+      ),
+      CategoriaModel(
+        nome: "Outros ganhos",
+        icone: 0xe3b7,
+        cor: 0xFF9CCC65,
+        tipo: "Receita",
+        isPadrao: true,
+      ),
     ];
 
+    print('[DEBUG Repository] Iniciando inserção de ${categoriasPadrao.length} categorias padrão');
     for (var categoria in categoriasPadrao) {
+      print('  [INSERT] ${categoria.nome} (tipo: ${categoria.tipo})');
       await db.insert(
         'categorias',
         categoria.toMap(),
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
+    }
+  }
+
+  /// Verifica se existem categorias de RECEITA. Se não, insere as 4 padrão
+  Future<void> verificarEInserirCategoriasReceita() async {
+    final db = await _databaseHelper.database;
+
+    // Contar categorias de RECEITA
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM categorias WHERE tipo = ?',
+      ['Receita'],
+    );
+
+    final count = Sqflite.firstIntValue(result) ?? 0;
+
+    // Se não há categorias de Receita, inserir as 4 padrão
+    if (count == 0) {
+      print('[DEBUG Repository] Nenhuma categoria de RECEITA encontrada. Inserindo 4 padrão...');
+
+      final categoriasReceita = [
+        CategoriaModel(
+          nome: "Salário",
+          icone: 0xe59f,
+          cor: 0xFF4CAF50,
+          tipo: "Receita",
+          isPadrao: true,
+        ),
+        CategoriaModel(
+          nome: "Freelance",
+          icone: 0xe919,
+          cor: 0xFF2196F3,
+          tipo: "Receita",
+          isPadrao: true,
+        ),
+        CategoriaModel(
+          nome: "Investimentos",
+          icone: 0xe3ce,
+          cor: 0xFFFF9800,
+          tipo: "Receita",
+          isPadrao: true,
+        ),
+        CategoriaModel(
+          nome: "Outros ganhos",
+          icone: 0xe3b7,
+          cor: 0xFF9CCC65,
+          tipo: "Receita",
+          isPadrao: true,
+        ),
+      ];
+
+      for (var categoria in categoriasReceita) {
+        print('  [INSERT RECEITA] ${categoria.nome}');
+        await db.insert(
+          'categorias',
+          categoria.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+
+      print('[DEBUG Repository] ✓ 4 categorias de RECEITA inseridas com sucesso!');
+    } else {
+      print('[DEBUG Repository] Categorias de RECEITA já existem ($count). Pulando inserção.');
     }
   }
 }
