@@ -4,6 +4,7 @@ class CategoriaModel {
   final int icone;
   final int cor;
   final String tipo;
+  final bool isPadrao;
 
   const CategoriaModel({
     this.id,
@@ -11,6 +12,7 @@ class CategoriaModel {
     required this.icone,
     required this.cor,
     required this.tipo,
+    this.isPadrao = false,
   });
 
   /// Converte o objeto para Map (SQLite)
@@ -21,6 +23,7 @@ class CategoriaModel {
       'icone': icone,
       'cor': cor,
       'tipo': tipo,
+      'isPadrao': isPadrao ? 1 : 0,
     };
   }
 
@@ -32,6 +35,7 @@ class CategoriaModel {
       icone: map['icone'] as int,
       cor: map['cor'] as int,
       tipo: map['tipo'] as String,
+      isPadrao: (map['isPadrao'] as int? ?? 0) == 1,
     );
   }
 
@@ -42,6 +46,7 @@ class CategoriaModel {
     int? icone,
     int? cor,
     String? tipo,
+    bool? isPadrao,
   }) {
     return CategoriaModel(
       id: id ?? this.id,
@@ -49,6 +54,7 @@ class CategoriaModel {
       icone: icone ?? this.icone,
       cor: cor ?? this.cor,
       tipo: tipo ?? this.tipo,
+      isPadrao: isPadrao ?? this.isPadrao,
     );
   }
 

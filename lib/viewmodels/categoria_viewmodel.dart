@@ -49,15 +49,4 @@ class CategoriaViewModel extends ChangeNotifier {
       return null;
     }
   }
-
-  Future<void> inicializarCategoriasPadrao() async {
-  final isEmpty = await _repository.isEmpty();
-
-  if (isEmpty) {
-    await _repository.inserirCategoriasPadrao();
-  }
-
-  await carregarCategorias();
-}
-  
 }

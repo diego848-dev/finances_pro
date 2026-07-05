@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/categoria_model.dart';
 import '../../viewmodels/categoria_viewmodel.dart';
+import 'nova_categoria_page.dart';
 
 class CategoriasPage extends StatefulWidget {
   const CategoriasPage({super.key});
@@ -26,7 +27,8 @@ class _CategoriasPageState extends State<CategoriasPage> {
   };
 
   IconData _iconData(int codePoint) {
-    return _defaultIconDataMap[codePoint] ?? const IconData(0xe3b7, fontFamily: 'MaterialIcons');
+    return _defaultIconDataMap[codePoint] ??
+        const IconData(0xe3b7, fontFamily: 'MaterialIcons');
   }
 
   @override
@@ -42,48 +44,99 @@ class _CategoriasPageState extends State<CategoriasPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Categorias'),
-      ),
+      appBar: AppBar(title: const Text('Categorias')),
       body: Consumer<CategoriaViewModel>(
         builder: (context, viewModel, child) {
-
           if (viewModel.isLoading) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
           if (viewModel.categorias.isEmpty) {
-            return const Center(
-              child: Text(
-                'Nenhuma categoria cadastrada.',
-              ),
-            );
+            return const Center(child: Text('Nenhuma categoria cadastrada.'));
           }
 
           return ListView.builder(
+            padding: const EdgeInsets.only(bottom: 96),
             itemCount: viewModel.categorias.length,
             itemBuilder: (context, index) {
-
-              final CategoriaModel categoria =
-                  viewModel.categorias[index];
+              final CategoriaModel categoria = viewModel.categorias[index];
 
               return ListTile(
                 leading: CircleAvatar(
                   backgroundColor: Color(categoria.cor),
-                  child: Icon(
-                    _iconData(categoria.icone),
-                    color: Colors.white,
-                  ),
+                  child: Icon(_iconData(categoria.icone), color: Colors.white),
                 ),
                 title: Text(categoria.nome),
                 subtitle: Text(categoria.tipo),
+                trailing: categoria.isPadrao
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      NovaCategoriaPage(categoria: categoria),
+                                ),
+                              );
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete),
+                            onPressed: () => _confirmDelete(categoria),
+                          ),
+                        ],
+                      ),
               );
             },
           );
         },
       ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () {
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const NovaCategoriaPage()));
+        },
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(CategoriaModel categoria) async {
+    if (categoria.id == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Confirmar exclusão'),
+          content: const Text('Tem certeza que deseja excluir esta categoria?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Excluir'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+
+    await context.read<CategoriaViewModel>().excluirCategoria(categoria.id!);
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Categoria "${categoria.nome}" excluída.')),
     );
   }
 }

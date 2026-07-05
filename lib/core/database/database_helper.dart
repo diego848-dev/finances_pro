@@ -26,8 +26,9 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 3,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
   }
 
@@ -38,14 +39,33 @@ class DatabaseHelper {
 
     await db.execute(_createRecorrencias);
   }
-  Future<void> inicializarDadosPadrao() async {
-  final categoriaRepository = CategoriaRepository();
 
-  final isEmpty = await categoriaRepository.isEmpty();
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute(
+        'ALTER TABLE categorias ADD COLUMN isPadrao INTEGER NOT NULL DEFAULT 0',
+      );
+    } else if (oldVersion == 2) {
+      final columns = await db.rawQuery('PRAGMA table_info(categorias)');
+      final hasIsPadrao = columns.any((column) => column['name'] == 'isPadrao');
 
-  if (isEmpty) {
-    await categoriaRepository.inserirCategoriasPadrao();
+      if (!hasIsPadrao) {
+        await db.execute(
+          'ALTER TABLE categorias ADD COLUMN isPadrao INTEGER NOT NULL DEFAULT 0',
+        );
+        await db.execute('UPDATE categorias SET isPadrao = padrao');
+      }
+    }
   }
+
+  Future<void> inicializarDadosPadrao() async {
+    final categoriaRepository = CategoriaRepository();
+
+    final isEmpty = await categoriaRepository.isEmpty();
+
+    if (isEmpty) {
+      await categoriaRepository.inserirCategoriasPadrao();
+    }
   }
 
   static const String _createCategorias = '''
@@ -54,7 +74,8 @@ class DatabaseHelper {
       nome TEXT NOT NULL,
       icone INTEGER NOT NULL,
       cor INTEGER NOT NULL,
-      tipo TEXT NOT NULL
+      tipo TEXT NOT NULL,
+      isPadrao INTEGER NOT NULL DEFAULT 0
     );
   ''';
 
@@ -84,5 +105,4 @@ class DatabaseHelper {
       FOREIGN KEY (categoriaId) REFERENCES categorias(id)
     );
   ''';
-
 }
