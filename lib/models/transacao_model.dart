@@ -5,6 +5,7 @@ class TransacaoModel {
   final String data;
   final int categoriaId;
   final String tipo;
+  final String origem;
   final bool pago;
   final bool recorrente;
 
@@ -15,6 +16,7 @@ class TransacaoModel {
     required this.data,
     required this.categoriaId,
     required this.tipo,
+    this.origem = 'manual',
     this.pago = false,
     this.recorrente = false,
   });
@@ -27,6 +29,7 @@ class TransacaoModel {
       'data': data,
       'categoriaId': categoriaId,
       'tipo': tipo,
+      'origem': origem,
       'pago': pago ? 1 : 0,
       'recorrente': recorrente ? 1 : 0,
     };
@@ -40,6 +43,7 @@ class TransacaoModel {
       data: map['data'] as String,
       categoriaId: map['categoriaId'] as int,
       tipo: map['tipo'] as String,
+      origem: map['origem'] as String? ?? 'manual',
       pago: (map['pago'] as int? ?? 0) == 1,
       recorrente: (map['recorrente'] as int? ?? 0) == 1,
     );
@@ -52,6 +56,7 @@ class TransacaoModel {
     String? data,
     int? categoriaId,
     String? tipo,
+    String? origem,
     bool? pago,
     bool? recorrente,
   }) {
@@ -62,6 +67,7 @@ class TransacaoModel {
       data: data ?? this.data,
       categoriaId: categoriaId ?? this.categoriaId,
       tipo: tipo ?? this.tipo,
+      origem: origem ?? this.origem,
       pago: pago ?? this.pago,
       recorrente: recorrente ?? this.recorrente,
     );

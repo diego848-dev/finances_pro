@@ -7,6 +7,9 @@ import 'dart:io';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:provider/provider.dart';
 import 'package:finances_pro/viewmodels/categoria_viewmodel.dart';
+import 'package:finances_pro/viewmodels/dashboard_viewmodel.dart';
+import 'package:finances_pro/viewmodels/parcelamento_viewmodel.dart';
+import 'package:finances_pro/viewmodels/recorrencia_viewmodel.dart';
 import 'package:finances_pro/viewmodels/transacao_viewmodel.dart';
 
 Future<void> main() async {
@@ -21,15 +24,37 @@ Future<void> main() async {
   await DatabaseHelper.instance.database;
   await DatabaseHelper.instance.inicializarDadosPadrao();
 
+  final categoriaViewModel = CategoriaViewModel();
+  final dashboardViewModel = DashboardViewModel();
+  final transacaoViewModel = TransacaoViewModel();
+  final parcelamentoViewModel = ParcelamentoViewModel(
+    onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
+    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+  );
+  final recorrenciaViewModel = RecorrenciaViewModel(
+    onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
+    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+  );
+
+  await categoriaViewModel.carregarCategorias();
+
+  // Processa toda a automação financeira antes de exibir a UI
+  await recorrenciaViewModel.processarRecorrencias(notificarMudancas: false);
+  await parcelamentoViewModel.processarParcelamentos(notificarMudancas: false);
+
+  await transacaoViewModel.carregarTransacoes();
+  await dashboardViewModel.carregarDashboard();
+  await recorrenciaViewModel.carregarRecorrencias();
+  await parcelamentoViewModel.carregarParcelamentos();
+
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(
-          create: (_) => CategoriaViewModel()..carregarCategorias(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => TransacaoViewModel()..carregarTransacoes(),
-        ),
+        ChangeNotifierProvider.value(value: categoriaViewModel),
+        ChangeNotifierProvider.value(value: dashboardViewModel),
+        ChangeNotifierProvider.value(value: transacaoViewModel),
+        ChangeNotifierProvider.value(value: parcelamentoViewModel),
+        ChangeNotifierProvider.value(value: recorrenciaViewModel),
       ],
       child: const FinancesProApp(),
     ),

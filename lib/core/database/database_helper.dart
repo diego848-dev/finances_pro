@@ -26,7 +26,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 5,
+      version: 8,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -38,6 +38,8 @@ class DatabaseHelper {
     await db.execute(_createTransacoes);
 
     await db.execute(_createRecorrencias);
+
+    await db.execute(_createParcelamentos);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -63,6 +65,70 @@ class DatabaseHelper {
 
       if (!hasTransacoes) {
         await db.execute(_createTransacoes);
+      }
+    }
+
+    if (oldVersion < 8) {
+      final columns = await db.rawQuery('PRAGMA table_info(transacoes)');
+      final columnNames = columns.map((c) => c['name'] as String).toSet();
+
+      if (!columnNames.contains('origem')) {
+        await db.execute(
+          "ALTER TABLE transacoes ADD COLUMN origem TEXT NOT NULL DEFAULT 'manual'",
+        );
+      }
+    }
+
+    if (oldVersion < 6) {
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='recorrencias'",
+      );
+
+      if (tables.isEmpty) {
+        await db.execute(_createRecorrencias);
+      } else {
+        final columns = await db.rawQuery('PRAGMA table_info(recorrencias)');
+        final columnNames = columns.map((c) => c['name'] as String).toSet();
+
+        if (!columnNames.contains('ultimaGeracao')) {
+          await db.execute(
+            'ALTER TABLE recorrencias ADD COLUMN ultimaGeracao TEXT',
+          );
+        }
+        if (!columnNames.contains('criadoEm')) {
+          await db.execute(
+            "ALTER TABLE recorrencias ADD COLUMN criadoEm TEXT NOT NULL DEFAULT ''",
+          );
+        }
+      }
+    }
+
+    if (oldVersion < 7) {
+      final tables = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='parcelamentos'",
+      );
+
+      if (tables.isEmpty) {
+        await db.execute(_createParcelamentos);
+      } else {
+        final columns = await db.rawQuery('PRAGMA table_info(parcelamentos)');
+        final columnNames = columns.map((c) => c['name'] as String).toSet();
+
+        if (!columnNames.contains('ultimaGeracao')) {
+          await db.execute(
+            'ALTER TABLE parcelamentos ADD COLUMN ultimaGeracao TEXT',
+          );
+        }
+        if (!columnNames.contains('criadoEm')) {
+          await db.execute(
+            "ALTER TABLE parcelamentos ADD COLUMN criadoEm TEXT NOT NULL DEFAULT ''",
+          );
+        }
+        if (!columnNames.contains('parcelaAtual')) {
+          await db.execute(
+            'ALTER TABLE parcelamentos ADD COLUMN parcelaAtual INTEGER NOT NULL DEFAULT 1',
+          );
+        }
       }
     }
   }
@@ -99,11 +165,13 @@ class DatabaseHelper {
       data TEXT NOT NULL,
       categoriaId INTEGER NOT NULL,
       tipo TEXT NOT NULL,
+      origem TEXT NOT NULL DEFAULT 'manual',
       pago INTEGER NOT NULL DEFAULT 0,
       recorrente INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (categoriaId) REFERENCES categorias(id)
     );
   ''';
+
 
   static const String _createRecorrencias = '''
     CREATE TABLE recorrencias (
@@ -114,6 +182,26 @@ class DatabaseHelper {
       tipo TEXT NOT NULL,
       dia INTEGER NOT NULL,
       ativo INTEGER NOT NULL DEFAULT 1,
+      ultimaGeracao TEXT,
+      criadoEm TEXT NOT NULL DEFAULT '',
+      FOREIGN KEY (categoriaId) REFERENCES categorias(id)
+    );
+  ''';
+
+  static const String _createParcelamentos = '''
+    CREATE TABLE parcelamentos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      descricao TEXT NOT NULL,
+      valorParcela REAL NOT NULL,
+      quantidadeParcelas INTEGER NOT NULL,
+      parcelaAtual INTEGER NOT NULL DEFAULT 1,
+      categoriaId INTEGER NOT NULL,
+      formaPagamento TEXT NOT NULL,
+      tipo TEXT NOT NULL,
+      dia INTEGER NOT NULL,
+      ativo INTEGER NOT NULL DEFAULT 1,
+      ultimaGeracao TEXT,
+      criadoEm TEXT NOT NULL,
       FOREIGN KEY (categoriaId) REFERENCES categorias(id)
     );
   ''';

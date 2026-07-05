@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../viewmodels/dashboard_viewmodel.dart';
 import 'dashboard/dashboard_page.dart';
 import 'transactions/transactions_page.dart';
+import 'recorrencias/recorrencias_page.dart';
 import 'reports/reports_page.dart';
 import 'settings/settings_page.dart';
 
@@ -18,6 +21,7 @@ class _MainScreenState extends State<MainScreen> {
   final List<Widget> _pages = const [
     DashboardPage(),
     TransactionsPage(),
+    RecorrenciasPage(),
     ReportsPage(),
     SettingsPage(),
   ];
@@ -31,9 +35,16 @@ class _MainScreenState extends State<MainScreen> {
         currentIndex: _currentIndex,
 
         onTap: (index) {
+          final shouldRefreshDashboard = index == 0 && _currentIndex != 0;
           setState(() {
             _currentIndex = index;
           });
+          if (shouldRefreshDashboard) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              context.read<DashboardViewModel>().carregarDashboard();
+            });
+          }
         },
 
         type: BottomNavigationBarType.fixed,
@@ -47,6 +58,11 @@ class _MainScreenState extends State<MainScreen> {
           BottomNavigationBarItem(
             icon: Icon(Icons.account_balance_wallet),
             label: 'Lançamentos',
+          ),
+
+          BottomNavigationBarItem(
+            icon: Icon(Icons.autorenew),
+            label: 'Recorrências',
           ),
 
           BottomNavigationBarItem(
