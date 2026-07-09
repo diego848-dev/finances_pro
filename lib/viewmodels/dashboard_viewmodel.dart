@@ -41,6 +41,13 @@ class DashboardViewModel extends ChangeNotifier {
   double _salarioMensal = 0.0;
   bool _isLoading = false;
 
+  // Novas variáveis para Contas a Pagar
+  double _contasAPagar = 0.0;
+  int _quantidadeContasAPagar = 0;
+  String _proximoVencimentoConta = '';
+  double _saldoDisponivel = 0.0;
+
+  // Getters existentes
   double get saldoAtual => _saldoAtual;
   double get receitasMes => _receitasMes;
   double get despesasMes => _despesasMes;
@@ -61,6 +68,12 @@ class DashboardViewModel extends ChangeNotifier {
   bool get showSmartIndicator => _showSmartIndicator;
   double get salarioMensal => _salarioMensal;
   bool get isLoading => _isLoading;
+
+  // Novos getters
+  double get contasAPagar => _contasAPagar;
+  int get quantidadeContasAPagar => _quantidadeContasAPagar;
+  String get proximoVencimentoConta => _proximoVencimentoConta;
+  double get saldoDisponivel => _saldoDisponivel;
 
   Future<void> carregarPreferencias() async {
     final prefs = await SharedPreferences.getInstance();
@@ -99,13 +112,105 @@ class DashboardViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Filtra transações que devem entrar no cálculo do SALDO
+  /// 🔥 CORRIGIDO: Filtra transações que devem entrar no cálculo do SALDO
   List<TransacaoModel> _filtrarTransacoesParaSaldo(List<TransacaoModel> transacoes) {
+    final hoje = DateTime.now();
+    
     return transacoes.where((t) {
+      // Exclui vale alimentação
       if (t.foodCardId != null) return false;
+      
+      // Para cartão de crédito, só inclui se estiver PAGO
       if (t.cartaoCreditoId != null) return t.pago == true;
+      
+      // 🔥 CORREÇÃO: Para outras transações:
+      // - Despesas: só inclui se for paga OU se a data já passou
+      // - Receitas: inclui sempre
+      if (t.tipo == 'Despesa') {
+        final data = DateTime.tryParse(t.data);
+        if (data == null) return false;
+        
+        // Só inclui se: pago = true OU data <= hoje (já venceu)
+        return t.pago || !data.isAfter(hoje);
+      }
+      
+      // Receitas entram sempre
       return true;
     }).toList();
+  }
+
+  /// Filtra transações que são CONTAS A PAGAR (despesas futuras)
+  List<TransacaoModel> _filtrarContasAPagar(List<TransacaoModel> transacoes) {
+    final hoje = DateTime.now();
+    
+    return transacoes.where((t) {
+      // Apenas despesas
+      if (t.tipo != 'Despesa') return false;
+      
+      // Exclui cartão de crédito
+      if (t.cartaoCreditoId != null) return false;
+      
+      // Exclui vale alimentação
+      if (t.foodCardId != null) return false;
+      
+      // Verifica se a data é futura
+      final data = DateTime.tryParse(t.data);
+      if (data == null) return false;
+      
+      // Inclui contas com data > hoje (futura), NÃO pagas E NÃO lançadas
+      return data.isAfter(hoje) && !t.pago && !t.lancado;
+    }).toList();
+  }
+
+  /// Verifica e lança automaticamente as contas que venceram
+  Future<void> _processarVencimentos() async {
+    final hoje = DateTime.now();
+    final hojeStr = hoje.toIso8601String().substring(0, 10);
+    
+    final transacoes = await _transacaoRepository.listarTransacoes();
+    
+    // Busca contas a pagar que venceram (data <= hoje, não pagas e não lançadas)
+    final contasVencidas = transacoes.where((t) {
+      if (t.tipo != 'Despesa') return false;
+      if (t.cartaoCreditoId != null) return false;
+      if (t.foodCardId != null) return false;
+      if (t.pago) return false;
+      if (t.lancado) return false;
+      
+      final data = DateTime.tryParse(t.data);
+      if (data == null) return false;
+      
+      return !data.isAfter(hoje); // data <= hoje
+    }).toList();
+
+    // Lança cada conta vencida
+    for (var conta in contasVencidas) {
+      try {
+        // 1️⃣ Marca a conta original como LANÇADA
+        final contaAtualizada = conta.copyWith(lancado: true);
+        await _transacaoRepository.atualizarTransacao(contaAtualizada);
+        
+        // 2️⃣ CRIA uma nova transação com a data de hoje
+        final novoLancamento = TransacaoModel(
+          descricao: '🔁 ${conta.descricao} (vencimento)',
+          valor: conta.valor,
+          data: hojeStr,
+          categoriaId: conta.categoriaId,
+          tipo: conta.tipo,
+          formaPagamento: conta.formaPagamento,
+          origem: 'automatico_vencimento',
+          pago: true,
+          recorrente: false,
+          lancado: false,
+        );
+        
+        await _transacaoRepository.inserirTransacao(novoLancamento);
+        print('✅ Conta lançada automaticamente: ${conta.descricao} - R\$ ${conta.valor}');
+        
+      } catch (e) {
+        print('❌ Erro ao lançar conta: ${conta.descricao} - $e');
+      }
+    }
   }
 
   /// Gera a lista de lançamentos com agrupamento por mês e ano
@@ -225,13 +330,34 @@ class DashboardViewModel extends ChangeNotifier {
     notifyListeners();
 
     final hoje = DateTime.now();
+    
+    // Processa vencimentos automáticos ANTES de carregar os dados
+    await _processarVencimentos();
+    
     final transacoes = await _transacaoRepository.listarTransacoes();
 
+    // 🔥 Usa o filtro corrigido para o saldo
     final transacoesParaSaldo = _filtrarTransacoesParaSaldo(transacoes);
     
     final receitasSaldo = transacoesParaSaldo.where((t) => t.tipo == 'Receita').toList();
     final despesasSaldo = transacoesParaSaldo.where((t) => t.tipo == 'Despesa').toList();
     _saldoAtual = _sum(receitasSaldo) - _sum(despesasSaldo);
+
+    // Calcula CONTAS A PAGAR (apenas futuras)
+    final contasAPagar = _filtrarContasAPagar(transacoes);
+    _contasAPagar = _sum(contasAPagar);
+    _quantidadeContasAPagar = contasAPagar.length;
+    
+    // Próximo vencimento
+    if (contasAPagar.isNotEmpty) {
+      final contasOrdenadas = contasAPagar.toList()..sort((a, b) => a.data.compareTo(b.data));
+      _proximoVencimentoConta = contasOrdenadas.first.data;
+    } else {
+      _proximoVencimentoConta = '';
+    }
+
+    // Saldo Disponível = Saldo Atual - Contas a Pagar
+    _saldoDisponivel = _saldoAtual - _contasAPagar;
 
     final receitasMesSaldo = transacoesParaSaldo
         .where((t) => t.tipo == 'Receita')

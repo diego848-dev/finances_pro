@@ -66,6 +66,10 @@ class _DashboardPageState extends State<DashboardPage> {
     return '$dia/$mes/${date.year}';
   }
 
+  // ============================================
+  // ANIMAÇÃO DE NÚMERO GIRANDO (SLOT MACHINE)
+  // ============================================
+
   Widget _buildAnimatedCurrency(
     BuildContext context,
     double value,
@@ -124,17 +128,14 @@ class _DashboardPageState extends State<DashboardPage> {
   // ============================================
 
   Widget _buildTransactionTile(dynamic item) {
-    // Se for um resumo de mês
     if (item is Map<String, dynamic> && item['tipo'] == 'resumo_mes') {
       return _buildResumoMes(item);
     }
 
-    // Se for um resumo de ano
     if (item is Map<String, dynamic> && item['tipo'] == 'resumo_ano') {
       return _buildResumoAno(item);
     }
 
-    // Se for uma transação normal
     if (item is TransacaoModel) {
       return _buildTransactionTileFromModel(item);
     }
@@ -146,7 +147,6 @@ class _DashboardPageState extends State<DashboardPage> {
     final totalDespesas = resumo['totalDespesas'] as double;
     final totalReceitas = resumo['totalReceitas'] as double;
 
-    // Verifica se o mês já terminou
     final mes = resumo['mes'] as String;
     final partes = mes.split('-');
     final ano = int.parse(partes[0]);
@@ -156,9 +156,8 @@ class _DashboardPageState extends State<DashboardPage> {
     final mesAtual = now.month;
     final anoAtual = now.year;
 
-    // Só mostra o resumo se o mês já passou
     if (ano == anoAtual && mesNum == mesAtual) {
-      return const SizedBox.shrink(); // Mês atual não mostra resumo ainda
+      return const SizedBox.shrink();
     }
 
     return Container(
@@ -187,7 +186,6 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ],
               ),
-              // Mostra apenas o total de DESPESAS em vermelho
               Text(
                 _formatCurrency(totalDespesas),
                 style: const TextStyle(
@@ -221,14 +219,12 @@ class _DashboardPageState extends State<DashboardPage> {
     final totalDespesas = resumo['totalDespesas'] as double;
     final totalReceitas = resumo['totalReceitas'] as double;
 
-    // Verifica se o ano já terminou
     final ano = resumo['ano'] as int;
     final now = DateTime.now();
     final anoAtual = now.year;
 
-    // Só mostra o resumo se o ano já passou
     if (ano == anoAtual) {
-      return const SizedBox.shrink(); // Ano atual não mostra resumo ainda
+      return const SizedBox.shrink();
     }
 
     return Container(
@@ -258,7 +254,6 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ],
               ),
-              // Mostra apenas o total de DESPESAS em vermelho
               Text(
                 _formatCurrency(totalDespesas),
                 style: const TextStyle(
@@ -535,23 +530,32 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  // ============================================
+  // NOVO CARD DE SALDO COM CONTAS A PAGAR (AJUSTADO)
+  // ============================================
+
   Widget _buildSaldoPage(DashboardViewModel viewModel) {
+    final saldoColor = _saldoColor(viewModel.saldoAtual);
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [_saldoBackground(viewModel.saldoAtual), Colors.white],
+          colors: [
+            _saldoBackground(viewModel.saldoAtual),
+            Colors.white,
+          ],
         ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: _saldoColor(viewModel.saldoAtual).withValues(alpha: 0.3),
+          color: saldoColor.withValues(alpha: 0.3),
         ),
         boxShadow: [
           BoxShadow(
-            color: _saldoColor(viewModel.saldoAtual).withValues(alpha: 0.12),
+            color: saldoColor.withValues(alpha: 0.12),
             blurRadius: 18,
             offset: const Offset(0, 10),
           ),
@@ -559,46 +563,160 @@ class _DashboardPageState extends State<DashboardPage> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
+          // ==========================================
+          // SALDO ATUAL
+          // ==========================================
           Row(
             children: [
               const Text(
                 'Saldo Atual',
-                style: TextStyle(fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
               ),
               const Spacer(),
               Container(
-                padding: const EdgeInsets.all(7),
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: _saldoColor(
-                    viewModel.saldoAtual,
-                  ).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
+                  color: saldoColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Icon(
                   Icons.account_balance_wallet_rounded,
-                  size: 18,
-                  color: _saldoColor(viewModel.saldoAtual),
+                  size: 16,
+                  color: saldoColor,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           _buildAnimatedCurrency(
             context,
             viewModel.saldoAtual,
             TextStyle(
-              fontSize: 36,
+              fontSize: 28,
               fontWeight: FontWeight.bold,
-              color: _saldoColor(viewModel.saldoAtual),
+              color: saldoColor,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
           Text(
             viewModel.saldoAtual >= 0
-                ? 'Voce esta no azul neste momento.'
-                : 'Atencao: saldo negativo no momento.',
-            style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 12),
+                ? '💰 Você está no azul!'
+                : '⚠️ Atenção: saldo negativo!',
+            style: TextStyle(
+              color: Colors.blueGrey.shade700,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          
+          const Divider(height: 16, thickness: 1),
+
+          // ==========================================
+          // SALDO DISPONÍVEL
+          // ==========================================
+          Row(
+            children: [
+              const Icon(
+                Icons.account_balance,
+                size: 18,
+                color: Colors.blueGrey,
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                'Saldo Disponível',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              const Spacer(),
+              _buildAnimatedCurrency(
+                context,
+                viewModel.saldoDisponivel,
+                TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: viewModel.saldoDisponivel >= 0 
+                      ? const Color(0xFF43A047) 
+                      : const Color(0xFFE53935),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            viewModel.saldoDisponivel >= 0
+                ? '✅ Valor disponível após contas futuras'
+                : '❌ Atenção: você tem mais contas do que saldo disponível',
+            style: TextStyle(
+              color: Colors.blueGrey.shade600,
+              fontSize: 10,
+            ),
+          ),
+
+          const Divider(height: 14, thickness: 1),
+
+          // ==========================================
+          // CONTAS A PAGAR
+          // ==========================================
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.receipt_long,
+                size: 18,
+                color: Colors.orange,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Contas a Pagar',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Text(
+                          '${viewModel.quantidadeContasAPagar} contas • ',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.blueGrey,
+                          ),
+                        ),
+                        _buildAnimatedCurrency(
+                          context,
+                          viewModel.contasAPagar,
+                          const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.orange,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (viewModel.proximoVencimentoConta.isNotEmpty)
+                      Text(
+                        '📅 Próximo vencimento: ${_formatDate(viewModel.proximoVencimentoConta)}',
+                        style: TextStyle(
+                          color: Colors.blueGrey.shade600,
+                          fontSize: 10,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),

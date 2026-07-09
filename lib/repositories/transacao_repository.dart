@@ -13,6 +13,7 @@ class TransacaoRepository {
     final hasCartaoCreditoId = columns.any((column) => column['name'] == 'cartaoCreditoId');
     final hasFoodCardId = columns.any((column) => column['name'] == 'foodCardId');
     final hasQuantidadeParcelas = columns.any((column) => column['name'] == 'quantidadeParcelas');
+    final hasLancado = columns.any((column) => column['name'] == 'lancado'); // 🆕
 
     if (!hasOrigem) {
       await db.execute(
@@ -37,6 +38,13 @@ class TransacaoRepository {
     if (!hasQuantidadeParcelas) {
       await db.execute(
         'ALTER TABLE transacoes ADD COLUMN quantidadeParcelas INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+
+    // 🆕 Adiciona o campo lancado
+    if (!hasLancado) {
+      await db.execute(
+        'ALTER TABLE transacoes ADD COLUMN lancado INTEGER NOT NULL DEFAULT 0',
       );
     }
   }
@@ -121,6 +129,56 @@ class TransacaoRepository {
       'transacoes',
       orderBy: 'data DESC, id DESC',
       limit: limite,
+    );
+
+    return maps.map((map) => TransacaoModel.fromMap(map)).toList();
+  }
+
+  /// 🆕 Busca contas a pagar (despesas futuras não lançadas)
+  Future<List<TransacaoModel>> listarContasAPagar() async {
+    final Database db = await _databaseHelper.database;
+    await _ensureColumns(db);
+
+    final hoje = DateTime.now();
+    final hojeStr = hoje.toIso8601String().substring(0, 10);
+
+    final List<Map<String, dynamic>> maps = await db.query(
+      'transacoes',
+      where: '''
+        tipo = 'Despesa' 
+        AND cartaoCreditoId IS NULL 
+        AND foodCardId IS NULL 
+        AND pago = 0 
+        AND lancado = 0 
+        AND data >= ?
+      ''',
+      whereArgs: [hojeStr],
+      orderBy: 'data ASC',
+    );
+
+    return maps.map((map) => TransacaoModel.fromMap(map)).toList();
+  }
+
+  /// 🆕 Busca contas vencidas (data <= hoje, não pagas e não lançadas)
+  Future<List<TransacaoModel>> listarContasVencidas() async {
+    final Database db = await _databaseHelper.database;
+    await _ensureColumns(db);
+
+    final hoje = DateTime.now();
+    final hojeStr = hoje.toIso8601String().substring(0, 10);
+
+    final List<Map<String, dynamic>> maps = await db.query(
+      'transacoes',
+      where: '''
+        tipo = 'Despesa' 
+        AND cartaoCreditoId IS NULL 
+        AND foodCardId IS NULL 
+        AND pago = 0 
+        AND lancado = 0 
+        AND data <= ?
+      ''',
+      whereArgs: [hojeStr],
+      orderBy: 'data ASC',
     );
 
     return maps.map((map) => TransacaoModel.fromMap(map)).toList();

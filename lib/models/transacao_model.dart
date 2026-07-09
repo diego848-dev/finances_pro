@@ -12,6 +12,7 @@ class TransacaoModel {
   final String origem;
   final bool pago;
   final bool recorrente;
+  final bool lancado;  // 🆕 Marca se já foi lançado automaticamente
 
   const TransacaoModel({
     this.id,
@@ -27,6 +28,7 @@ class TransacaoModel {
     this.origem = 'manual',
     this.pago = false,
     this.recorrente = false,
+    this.lancado = false,  // 🆕
   });
 
   Map<String, dynamic> toMap() {
@@ -44,10 +46,14 @@ class TransacaoModel {
       'origem': origem,
       'pago': pago ? 1 : 0,
       'recorrente': recorrente ? 1 : 0,
+      'lancado': lancado ? 1 : 0,  // 🆕
     };
   }
 
   factory TransacaoModel.fromMap(Map<String, dynamic> map) {
+    // 🆕 Busca o valor do campo lancado (se não existir, padrão 0)
+    final lancadoValue = map['lancado'] as int? ?? 0;
+    
     return TransacaoModel(
       id: map['id'] as int?,
       descricao: map['descricao'] as String,
@@ -62,6 +68,7 @@ class TransacaoModel {
       origem: map['origem'] as String? ?? 'manual',
       pago: (map['pago'] as int? ?? 0) == 1,
       recorrente: (map['recorrente'] as int? ?? 0) == 1,
+      lancado: lancadoValue == 1,  // 🆕
     );
   }
 
@@ -79,6 +86,7 @@ class TransacaoModel {
     String? origem,
     bool? pago,
     bool? recorrente,
+    bool? lancado,  // 🆕
   }) {
     return TransacaoModel(
       id: id ?? this.id,
@@ -94,6 +102,7 @@ class TransacaoModel {
       origem: origem ?? this.origem,
       pago: pago ?? this.pago,
       recorrente: recorrente ?? this.recorrente,
+      lancado: lancado ?? this.lancado,  // 🆕
     );
   }
 }
