@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/pagamento_tipo.dart';
 import '../../models/categoria_model.dart';
 import '../../models/parcelamento_model.dart';
 import '../../viewmodels/categoria_viewmodel.dart';
+import '../../viewmodels/credit_card_viewmodel.dart';
 import '../../viewmodels/parcelamento_viewmodel.dart';
 
 class NovoParcelamentoPage extends StatefulWidget {
@@ -20,12 +23,13 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
   final TextEditingController _descricaoController = TextEditingController();
   final TextEditingController _valorController = TextEditingController();
   final TextEditingController _quantidadeController = TextEditingController();
-  final TextEditingController _diaController = TextEditingController();
 
-  String _formaPagamento = 'Pix';
+  PagamentoTipo _pagamentoTipo = PagamentoTipo.pix;
   String _tipo = 'Despesa';
   int? _categoriaSelecionada;
-  bool _ativo = true;
+  int? _cartaoCreditoId;
+  bool _ativa = true;
+  DateTime? _dataPrimeiraParcela;
 
   bool get _isEditing => widget.parcelamento != null;
 
@@ -37,12 +41,13 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
       final p = widget.parcelamento!;
       _descricaoController.text = p.descricao;
       _valorController.text = p.valorParcela.toStringAsFixed(2);
-      _quantidadeController.text = p.quantidadeParcelas.toString();
-      _diaController.text = p.dia.toString();
-      _formaPagamento = p.formaPagamento;
+      _quantidadeController.text = p.totalParcelas.toString();
+      _pagamentoTipo = pagamentoTipoFromDb(_normalizarFormaPagamento(p.formaPagamento));
       _tipo = p.tipo;
       _categoriaSelecionada = p.categoriaId;
-      _ativo = p.ativo;
+      _cartaoCreditoId = p.cartaoCreditoId;
+      _ativa = p.ativa;
+      _dataPrimeiraParcela = DateTime.tryParse(p.dataPrimeiraParcela);
     }
   }
 
@@ -51,7 +56,6 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
     _descricaoController.dispose();
     _valorController.dispose();
     _quantidadeController.dispose();
-    _diaController.dispose();
     super.dispose();
   }
 
@@ -64,24 +68,30 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
 
     final categoriaId = _categoriaSelecionada;
     if (categoriaId == null) return;
+    if (_dataPrimeiraParcela == null) return;
 
     final valor = double.tryParse(_valorController.text.replaceAll(',', '.')) ?? 0;
     final quantidade = int.tryParse(_quantidadeController.text) ?? 0;
-    final dia = int.tryParse(_diaController.text) ?? 0;
+    final dia = _dataPrimeiraParcela!.day;
     final now = DateTime.now().toIso8601String();
+    final dataPrimeira = _toDateOnly(_dataPrimeiraParcela!);
 
     final parcelamento = ParcelamentoModel(
       id: widget.parcelamento?.id,
       descricao: _descricaoController.text.trim(),
       valorParcela: valor,
-      quantidadeParcelas: quantidade,
-      parcelaAtual: widget.parcelamento?.parcelaAtual ?? 1,
+      totalParcelas: quantidade,
+      parcelaAtual: widget.parcelamento?.parcelaAtual ?? 0,
       categoriaId: categoriaId,
-      formaPagamento: _formaPagamento,
+      formaPagamento: _pagamentoTipo.dbValue,
+      cartaoCreditoId:
+          _pagamentoTipo == PagamentoTipo.credito ? _cartaoCreditoId : null,
       tipo: _tipo,
       dia: dia,
-      ativo: _ativo,
-      ultimaGeracao: widget.parcelamento?.ultimaGeracao,
+      ativa: _ativa,
+      encerrado: widget.parcelamento?.encerrado ?? false,
+      dataPrimeiraParcela: dataPrimeira,
+      proximaParcela: widget.parcelamento?.proximaParcela ?? dataPrimeira,
       criadoEm: widget.parcelamento?.criadoEm ?? now,
     );
 
@@ -97,9 +107,69 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
     Navigator.of(context).pop();
   }
 
+  String _formatarData(DateTime data) {
+    final dia = data.day.toString().padLeft(2, '0');
+    final mes = data.month.toString().padLeft(2, '0');
+    return '$dia/$mes/${data.year}';
+  }
+
+  String _toDateOnly(DateTime data) {
+    final ano = data.year.toString().padLeft(4, '0');
+    final mes = data.month.toString().padLeft(2, '0');
+    final dia = data.day.toString().padLeft(2, '0');
+    return '$ano-$mes-$dia';
+  }
+
+  String _normalizarFormaPagamento(String value) {
+    final normalized = value.trim().toLowerCase();
+    switch (normalized) {
+      case 'pix':
+        return 'pix';
+      case 'credito':
+      case 'crédito':
+        return 'credito';
+      case 'debito':
+      case 'débito':
+        return 'debito';
+      case 'dinheiro':
+        return 'dinheiro';
+      case 'cartaoalimentacao':
+      case 'cartao_alimentacao':
+      case 'cartao-alimentacao':
+      case 'cartao alimentacao':
+      case 'cartaoalimentação':
+        return 'cartaoAlimentacao';
+      default:
+        return 'pix';
+    }
+  }
+
+  Future<void> _selecionarDataPrimeiraParcela() async {
+    final now = DateTime.now();
+    final initialDate = _dataPrimeiraParcela ?? DateTime(now.year, now.month + 1, now.day);
+
+    final selecionada = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 15),
+    );
+
+    if (selecionada == null) return;
+
+    setState(() {
+      _dataPrimeiraParcela = DateTime(
+        selecionada.year,
+        selecionada.month,
+        selecionada.day,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final categorias = context.watch<CategoriaViewModel>().categorias;
+    final creditCards = context.watch<CreditCardViewModel>().cards;
     final categoriasFiltradas = _categoriasFiltradas(categorias);
 
     final dropdownCategoria = categoriasFiltradas.any((c) => c.id == _categoriaSelecionada)
@@ -119,12 +189,12 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
               TextFormField(
                 controller: _descricaoController,
                 decoration: const InputDecoration(
-                  labelText: 'Descrição',
+                  labelText: 'Descricao',
                   border: OutlineInputBorder(),
                 ),
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
-                    return 'Informe a descrição';
+                    return 'Informe a descricao';
                   }
                   return null;
                 },
@@ -133,6 +203,9 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
               TextFormField(
                 controller: _valorController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
+                ],
                 decoration: const InputDecoration(
                   labelText: 'Valor da parcela',
                   border: OutlineInputBorder(),
@@ -150,6 +223,7 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
               TextFormField(
                 controller: _quantidadeController,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: const InputDecoration(
                   labelText: 'Quantidade de parcelas',
                   border: OutlineInputBorder(),
@@ -164,7 +238,8 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                value: _tipo,
+                key: ValueKey('tipo_$_tipo'),
+                initialValue: _tipo,
                 decoration: const InputDecoration(
                   labelText: 'Tipo',
                   border: OutlineInputBorder(),
@@ -183,7 +258,8 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<int>(
-                value: dropdownCategoria,
+                key: ValueKey('cat_$_tipo'),
+                initialValue: dropdownCategoria,
                 decoration: const InputDecoration(
                   labelText: 'Categoria',
                   border: OutlineInputBorder(),
@@ -209,42 +285,86 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
                 },
               ),
               const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: _formaPagamento,
+              DropdownButtonFormField<PagamentoTipo>(
+                key: ValueKey('fp_${_pagamentoTipo.dbValue}'),
+                initialValue: _pagamentoTipo,
                 decoration: const InputDecoration(
-                  labelText: 'Forma de pagamento',
+                  labelText: 'Meio de pagamento',
                   border: OutlineInputBorder(),
                 ),
                 items: const [
-                  DropdownMenuItem(value: 'Pix', child: Text('Pix')),
-                  DropdownMenuItem(value: 'Dinheiro', child: Text('Dinheiro')),
-                  DropdownMenuItem(value: 'Débito', child: Text('Débito')),
-                  DropdownMenuItem(value: 'Crédito', child: Text('Crédito')),
-                  DropdownMenuItem(value: 'Transferência', child: Text('Transferência')),
-                  DropdownMenuItem(value: 'Outro', child: Text('Outro')),
+                  DropdownMenuItem(value: PagamentoTipo.pix, child: Text('Pix')),
+                  DropdownMenuItem(value: PagamentoTipo.credito, child: Text('Credito')),
+                  DropdownMenuItem(value: PagamentoTipo.debito, child: Text('Debito')),
+                  DropdownMenuItem(value: PagamentoTipo.dinheiro, child: Text('Dinheiro')),
+                  DropdownMenuItem(
+                    value: PagamentoTipo.cartaoAlimentacao,
+                    child: Text('Cartao Alimentacao'),
+                  ),
                 ],
                 onChanged: (value) {
                   if (value == null) return;
                   setState(() {
-                    _formaPagamento = value;
+                    _pagamentoTipo = value;
+                    _cartaoCreditoId = null;
                   });
                 },
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _diaController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Dia do vencimento',
-                  border: OutlineInputBorder(),
-                  hintText: '1 a 31',
+              if (_tipo == 'Despesa' && _pagamentoTipo == PagamentoTipo.credito) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  initialValue: _cartaoCreditoId,
+                  decoration: const InputDecoration(
+                    labelText: 'Cartao de Credito',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: creditCards
+                      .where((c) => c.ativo)
+                      .map(
+                        (card) => DropdownMenuItem<int>(
+                          value: card.id,
+                          child: Text(card.nome),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _cartaoCreditoId = value),
+                  validator: (value) => value == null ? 'Selecione o cartao' : null,
                 ),
-                validator: (value) {
-                  final dia = int.tryParse(value ?? '');
-                  if (dia == null || dia < 1 || dia > 31) {
-                    return 'Informe um dia entre 1 e 31';
+              ],
+              const SizedBox(height: 16),
+              FormField<DateTime>(
+                validator: (_) {
+                  if (_dataPrimeiraParcela == null) {
+                    return 'Selecione a data da primeira parcela';
                   }
                   return null;
+                },
+                builder: (state) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _selecionarDataPrimeiraParcela,
+                        icon: const Icon(Icons.calendar_today),
+                        label: Text(
+                          _dataPrimeiraParcela == null
+                              ? 'Selecionar data da primeira parcela'
+                              : 'Primeira parcela: ${_formatarData(_dataPrimeiraParcela!)}',
+                        ),
+                      ),
+                      if (state.hasError)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, left: 12),
+                          child: Text(
+                            state.errorText!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
                 },
               ),
               const SizedBox(height: 16),
@@ -253,10 +373,10 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
                   const Text('Ativo'),
                   const Spacer(),
                   Switch(
-                    value: _ativo,
+                    value: _ativa,
                     onChanged: (value) {
                       setState(() {
-                        _ativo = value;
+                        _ativa = value;
                       });
                     },
                   ),
@@ -268,7 +388,7 @@ class _NovoParcelamentoPageState extends State<NovoParcelamentoPage> {
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
-                child: Text(_isEditing ? 'Salvar Alterações' : 'Adicionar Parcelamento'),
+                child: Text(_isEditing ? 'Salvar Alteracoes' : 'Adicionar Parcelamento'),
               ),
             ],
           ),

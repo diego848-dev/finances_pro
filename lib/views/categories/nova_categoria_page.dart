@@ -20,7 +20,7 @@ class _NovaCategoriaPageState extends State<NovaCategoriaPage> {
 
   String _tipo = 'Despesa';
   int _icone = Icons.money_off.codePoint;
-  int _cor = Colors.red.value;
+  int _cor = Colors.red.toARGB32();
 
   bool get _isEditing => widget.categoria != null;
 
@@ -63,16 +63,17 @@ class _NovaCategoriaPageState extends State<NovaCategoriaPage> {
       await context.read<CategoriaViewModel>().adicionarCategoria(categoria);
     }
 
+    if (!mounted) return;
     Navigator.of(context).pop();
   }
 
   void _updateDefaultsForType(String tipo) {
     if (tipo == 'Receita') {
       _icone = Icons.attach_money.codePoint;
-      _cor = Colors.green.value;
+      _cor = Colors.green.toARGB32();
     } else {
       _icone = Icons.money_off.codePoint;
-      _cor = Colors.red.value;
+      _cor = Colors.red.toARGB32();
     }
   }
 
@@ -105,7 +106,8 @@ class _NovaCategoriaPageState extends State<NovaCategoriaPage> {
               const SizedBox(height: 20),
 
               DropdownButtonFormField<String>(
-                value: _tipo,
+                 key: ValueKey('tipo_$_tipo'),
+                 initialValue: _tipo,
                 decoration: const InputDecoration(
                   labelText: 'Tipo',
                   border: OutlineInputBorder(),

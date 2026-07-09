@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/database/database_helper.dart';
+import '../core/services/payment_integration_service.dart';
 import '../models/transacao_model.dart';
 import '../repositories/transacao_repository.dart';
 
@@ -7,6 +9,14 @@ enum PeriodoFiltro { todos, seteDias, quinzeDias, trintaDias }
 
 class TransacaoViewModel extends ChangeNotifier {
   final TransacaoRepository _repository = TransacaoRepository();
+  final PaymentIntegrationService _paymentIntegrationService;
+  final VoidCallback? onDashboardUpdate;
+
+  TransacaoViewModel({
+    PaymentIntegrationService? paymentIntegrationService,
+    this.onDashboardUpdate,
+  }) : _paymentIntegrationService =
+          paymentIntegrationService ?? PaymentIntegrationService();
 
   final List<TransacaoModel> _transacoes = [];
   List<TransacaoModel> _transacoesFiltradas = [];
@@ -43,18 +53,29 @@ class TransacaoViewModel extends ChangeNotifier {
   }
 
   Future<void> adicionarTransacao(TransacaoModel transacao) async {
-    await _repository.inserirTransacao(transacao);
+    final db = await DatabaseHelper.instance.database;
+    await db.transaction((txn) async {
+      await _repository.inserirTransacaoComExecutor(txn, transacao);
+      await _paymentIntegrationService.aplicarAoCriarTransacao(
+        transacao: transacao,
+        executor: txn,
+      );
+    });
+
     await carregarTransacoes();
+    onDashboardUpdate?.call();
   }
 
   Future<void> atualizarTransacao(TransacaoModel transacao) async {
     await _repository.atualizarTransacao(transacao);
     await carregarTransacoes();
+    onDashboardUpdate?.call();
   }
 
   Future<void> excluirTransacao(int id) async {
     await _repository.excluirTransacao(id);
     await carregarTransacoes();
+    onDashboardUpdate?.call();
   }
 
   void atualizarPesquisa(String valor) {

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/pagamento_tipo.dart';
 import '../../models/categoria_model.dart';
 import '../../models/recorrencia_model.dart';
 import '../../viewmodels/categoria_viewmodel.dart';
+import '../../viewmodels/credit_card_viewmodel.dart';
+import '../../viewmodels/food_card_viewmodel.dart';
 import '../../viewmodels/recorrencia_viewmodel.dart';
 
 class NovaRecorrenciaPage extends StatefulWidget {
@@ -22,8 +26,11 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
   final TextEditingController _diaController = TextEditingController();
 
   String _tipo = 'Despesa';
+  PagamentoTipo _pagamentoTipo = PagamentoTipo.pix;
   int? _categoriaSelecionada;
-  bool _ativo = true;
+  int? _cartaoCreditoId;
+  int? _foodCardId;
+  bool _ativa = true;
 
   bool get _isEditing => widget.recorrencia != null;
 
@@ -37,8 +44,11 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
       _valorController.text = r.valor.toStringAsFixed(2);
       _diaController.text = r.dia.toString();
       _tipo = r.tipo;
+      _pagamentoTipo = pagamentoTipoFromDb(r.formaPagamento);
       _categoriaSelecionada = r.categoriaId;
-      _ativo = r.ativo;
+      _cartaoCreditoId = r.cartaoCreditoId;
+      _foodCardId = r.foodCardId;
+      _ativa = r.ativa;
     }
   }
 
@@ -67,9 +77,14 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
       valor: valor,
       categoriaId: categoriaId,
       tipo: _tipo,
+        formaPagamento: _pagamentoTipo.dbValue,
+        cartaoCreditoId: _pagamentoTipo == PagamentoTipo.credito ? _cartaoCreditoId : null,
+        foodCardId:
+          _pagamentoTipo == PagamentoTipo.cartaoAlimentacao ? _foodCardId : null,
       dia: dia,
-      ativo: _ativo,
-      ultimaGeracao: widget.recorrencia?.ultimaGeracao,
+      ativa: _ativa,
+      dataPrimeiraExecucao: widget.recorrencia?.dataPrimeiraExecucao ?? '',
+      proximaExecucao: widget.recorrencia?.proximaExecucao ?? '',
       criadoEm: widget.recorrencia?.criadoEm ?? now,
     );
 
@@ -92,6 +107,8 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
   @override
   Widget build(BuildContext context) {
     final categorias = context.watch<CategoriaViewModel>().categorias;
+    final creditCards = context.watch<CreditCardViewModel>().cards;
+    final foodCards = context.watch<FoodCardViewModel>().cards;
     final categoriasFiltradas = _categoriasFiltradas(categorias);
 
     final dropdownValue = categoriasFiltradas.any((c) => c.id == _categoriaSelecionada)
@@ -126,6 +143,9 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
                 controller: _valorController,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
+                ],
                 decoration: const InputDecoration(
                   labelText: 'Valor',
                   border: OutlineInputBorder(),
@@ -142,7 +162,8 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                value: _tipo,
+                  key: ValueKey('tipo_$_tipo'),
+                  initialValue: _tipo,
                 decoration: const InputDecoration(
                   labelText: 'Tipo',
                   border: OutlineInputBorder(),
@@ -161,7 +182,8 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<int>(
-                value: dropdownValue,
+                  key: ValueKey('cat_$_tipo'),
+                  initialValue: dropdownValue,
                 decoration: const InputDecoration(
                   labelText: 'Categoria',
                   border: OutlineInputBorder(),
@@ -183,9 +205,80 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
                 },
               ),
               const SizedBox(height: 16),
+              DropdownButtonFormField<PagamentoTipo>(
+                key: ValueKey('fp_${_pagamentoTipo.dbValue}'),
+                initialValue: _pagamentoTipo,
+                decoration: const InputDecoration(
+                  labelText: 'Meio de pagamento',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: PagamentoTipo.pix, child: Text('Pix')),
+                  DropdownMenuItem(value: PagamentoTipo.credito, child: Text('Credito')),
+                  DropdownMenuItem(value: PagamentoTipo.debito, child: Text('Debito')),
+                  DropdownMenuItem(value: PagamentoTipo.dinheiro, child: Text('Dinheiro')),
+                  DropdownMenuItem(
+                    value: PagamentoTipo.cartaoAlimentacao,
+                    child: Text('Cartao Alimentacao'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() {
+                    _pagamentoTipo = value;
+                    _cartaoCreditoId = null;
+                    _foodCardId = null;
+                  });
+                },
+              ),
+              if (_tipo == 'Despesa' && _pagamentoTipo == PagamentoTipo.credito) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  initialValue: _cartaoCreditoId,
+                  decoration: const InputDecoration(
+                    labelText: 'Cartao de Credito',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: creditCards
+                      .where((c) => c.ativo)
+                      .map(
+                        (card) => DropdownMenuItem<int>(
+                          value: card.id,
+                          child: Text(card.nome),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _cartaoCreditoId = value),
+                  validator: (value) => value == null ? 'Selecione o cartao' : null,
+                ),
+              ],
+              if (_tipo == 'Despesa' &&
+                  _pagamentoTipo == PagamentoTipo.cartaoAlimentacao) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  initialValue: _foodCardId,
+                  decoration: const InputDecoration(
+                    labelText: 'Vale Alimentacao',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: foodCards
+                      .where((f) => f.ativo)
+                      .map(
+                        (card) => DropdownMenuItem<int>(
+                          value: card.id,
+                          child: Text(card.nome),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _foodCardId = value),
+                  validator: (value) => value == null ? 'Selecione o vale' : null,
+                ),
+              ],
+              const SizedBox(height: 16),
               TextFormField(
                 controller: _diaController,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: const InputDecoration(
                   labelText: 'Dia do mês',
                   border: OutlineInputBorder(),
@@ -205,10 +298,10 @@ class _NovaRecorrenciaPageState extends State<NovaRecorrenciaPage> {
                   const Text('Ativo'),
                   const Spacer(),
                   Switch(
-                    value: _ativo,
+                    value: _ativa,
                     onChanged: (value) {
                       setState(() {
-                        _ativo = value;
+                        _ativa = value;
                       });
                     },
                   ),

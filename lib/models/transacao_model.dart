@@ -5,6 +5,10 @@ class TransacaoModel {
   final String data;
   final int categoriaId;
   final String tipo;
+  final String formaPagamento;
+  final int? cartaoCreditoId;
+  final int? foodCardId;
+  final int quantidadeParcelas;
   final String origem;
   final bool pago;
   final bool recorrente;
@@ -16,6 +20,10 @@ class TransacaoModel {
     required this.data,
     required this.categoriaId,
     required this.tipo,
+    this.formaPagamento = 'pix',
+    this.cartaoCreditoId,
+    this.foodCardId,
+    this.quantidadeParcelas = 1,
     this.origem = 'manual',
     this.pago = false,
     this.recorrente = false,
@@ -29,6 +37,10 @@ class TransacaoModel {
       'data': data,
       'categoriaId': categoriaId,
       'tipo': tipo,
+      'formaPagamento': formaPagamento,
+      'cartaoCreditoId': cartaoCreditoId,
+      'foodCardId': foodCardId,
+      'quantidadeParcelas': quantidadeParcelas,
       'origem': origem,
       'pago': pago ? 1 : 0,
       'recorrente': recorrente ? 1 : 0,
@@ -43,6 +55,10 @@ class TransacaoModel {
       data: map['data'] as String,
       categoriaId: map['categoriaId'] as int,
       tipo: map['tipo'] as String,
+      formaPagamento: (map['formaPagamento'] as String?) ?? 'pix',
+      cartaoCreditoId: map['cartaoCreditoId'] as int?,
+      foodCardId: map['foodCardId'] as int?,
+      quantidadeParcelas: (map['quantidadeParcelas'] as int?) ?? 1,
       origem: map['origem'] as String? ?? 'manual',
       pago: (map['pago'] as int? ?? 0) == 1,
       recorrente: (map['recorrente'] as int? ?? 0) == 1,
@@ -56,6 +72,10 @@ class TransacaoModel {
     String? data,
     int? categoriaId,
     String? tipo,
+    String? formaPagamento,
+    int? cartaoCreditoId,
+    int? foodCardId,
+    int? quantidadeParcelas,
     String? origem,
     bool? pago,
     bool? recorrente,
@@ -67,6 +87,10 @@ class TransacaoModel {
       data: data ?? this.data,
       categoriaId: categoriaId ?? this.categoriaId,
       tipo: tipo ?? this.tipo,
+      formaPagamento: formaPagamento ?? this.formaPagamento,
+      cartaoCreditoId: cartaoCreditoId ?? this.cartaoCreditoId,
+      foodCardId: foodCardId ?? this.foodCardId,
+      quantidadeParcelas: quantidadeParcelas ?? this.quantidadeParcelas,
       origem: origem ?? this.origem,
       pago: pago ?? this.pago,
       recorrente: recorrente ?? this.recorrente,

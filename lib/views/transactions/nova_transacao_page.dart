@@ -1,15 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants/pagamento_tipo.dart';
 import '../../models/categoria_model.dart';
 import '../../models/transacao_model.dart';
 import '../../viewmodels/categoria_viewmodel.dart';
+import '../../viewmodels/credit_card_viewmodel.dart';
+import '../../viewmodels/food_card_viewmodel.dart';
 import '../../viewmodels/transacao_viewmodel.dart';
 
+enum TipoTransacao {
+  receita,
+  despesa;
+
+  String get dbValue => this == TipoTransacao.receita ? 'Receita' : 'Despesa';
+}
+
 class NovaTransacaoPage extends StatefulWidget {
-  const NovaTransacaoPage({super.key, this.transacao});
+  const NovaTransacaoPage({super.key, this.transacao, this.tipoInicial});
 
   final TransacaoModel? transacao;
+  final TipoTransacao? tipoInicial;
 
   @override
   State<NovaTransacaoPage> createState() => _NovaTransacaoPageState();
@@ -20,12 +32,17 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
   final TextEditingController _descricaoController = TextEditingController();
   final TextEditingController _valorController = TextEditingController();
   final TextEditingController _dataController = TextEditingController();
+  final TextEditingController _parcelasController = TextEditingController(text: '1');
 
   String _tipo = 'Despesa';
+  PagamentoTipo _pagamentoTipo = PagamentoTipo.pix;
   int? _categoriaSelecionada;
+  int? _cartaoCreditoId;
+  int? _foodCardId;
   DateTime _dataSelecionada = DateTime.now();
 
   bool get _isEditing => widget.transacao != null;
+  bool get _tipoFixo => widget.tipoInicial != null && !_isEditing;
 
   @override
   void initState() {
@@ -36,8 +53,14 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
       _descricaoController.text = transacao.descricao;
       _valorController.text = transacao.valor.toStringAsFixed(2);
       _tipo = transacao.tipo;
+      _pagamentoTipo = pagamentoTipoFromDb(transacao.formaPagamento);
       _categoriaSelecionada = transacao.categoriaId;
+      _cartaoCreditoId = transacao.cartaoCreditoId;
+      _foodCardId = transacao.foodCardId;
+      _parcelasController.text = transacao.quantidadeParcelas.toString();
       _dataSelecionada = DateTime.tryParse(transacao.data) ?? DateTime.now();
+    } else if (widget.tipoInicial != null) {
+      _tipo = widget.tipoInicial!.dbValue;
     }
 
     _dataController.text = _formatarData(_dataSelecionada);
@@ -48,6 +71,7 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
     _descricaoController.dispose();
     _valorController.dispose();
     _dataController.dispose();
+    _parcelasController.dispose();
     super.dispose();
   }
 
@@ -66,6 +90,11 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
       return;
     }
 
+    final quantidadeParcelas = int.tryParse(_parcelasController.text) ?? 1;
+    if (_pagamentoTipo == PagamentoTipo.credito && quantidadeParcelas <= 0) {
+      return;
+    }
+
     final dataFormatada = _formatarData(_dataSelecionada);
 
     final transacao = TransacaoModel(
@@ -75,13 +104,18 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
       data: dataFormatada,
       categoriaId: categoriaId,
       tipo: _tipo,
+      formaPagamento: _pagamentoTipo.dbValue,
+      cartaoCreditoId: _pagamentoTipo == PagamentoTipo.credito ? _cartaoCreditoId : null,
+      foodCardId: _pagamentoTipo == PagamentoTipo.cartaoAlimentacao ? _foodCardId : null,
+      quantidadeParcelas: _pagamentoTipo == PagamentoTipo.credito
+          ? quantidadeParcelas
+          : 1,
     );
 
+    final viewModel = context.read<TransacaoViewModel>();
     if (_isEditing) {
-      final viewModel = context.read<TransacaoViewModel>();
       await viewModel.atualizarTransacao(transacao);
     } else {
-      final viewModel = context.read<TransacaoViewModel>();
       await viewModel.adicionarTransacao(transacao);
     }
 
@@ -105,6 +139,7 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
     );
 
     if (data == null) return;
+    if (!mounted) return;
     setState(() {
       _dataSelecionada = data;
       _dataController.text = _formatarData(_dataSelecionada);
@@ -112,28 +147,28 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
   }
 
   List<CategoriaModel> _categoriasFiltradas(List<CategoriaModel> categorias) {
-    final filtradas = categorias.where((categoria) => categoria.tipo == _tipo).toList();
-    debugPrint('[DEBUG] Total de categorias: ${categorias.length}');
-    debugPrint('[DEBUG] Tipo selecionado: $_tipo');
-    debugPrint('[DEBUG] Categorias filtradas: ${filtradas.length}');
-    for (var cat in filtradas) {
-      debugPrint('  - ${cat.nome} (tipo: ${cat.tipo})');
+    return categorias.where((c) => c.tipo == _tipo).toList();
+  }
+
+  String get _titulo {
+    if (_isEditing) {
+      return _tipo == 'Receita' ? 'Editar Receita' : 'Editar Gasto';
     }
-    return filtradas;
+    if (_tipoFixo) {
+      return _tipo == 'Receita' ? 'Nova Receita' : 'Novo Gasto';
+    }
+    return 'Nova Transação';
   }
 
   @override
   Widget build(BuildContext context) {
     final categorias = context.watch<CategoriaViewModel>().categorias;
+    final creditCards = context.watch<CreditCardViewModel>().cards;
+    final foodCards = context.watch<FoodCardViewModel>().cards;
     final categoriasFiltradas = _categoriasFiltradas(categorias);
 
-    debugPrint('[DEBUG BUILD] Rebuilding NovaTransacaoPage');
-    debugPrint('[DEBUG BUILD] Todas as categorias do ViewModel: ${categorias.map((c) => '${c.nome}(${c.tipo})').join(', ')}');
-
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Editar Transação' : 'Nova Transação'),
-      ),
+      appBar: AppBar(title: Text(_titulo)),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Form(
@@ -157,6 +192,9 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
               TextFormField(
                 controller: _valorController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
+                ],
                 decoration: const InputDecoration(
                   labelText: 'Valor',
                   border: OutlineInputBorder(),
@@ -182,27 +220,133 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
                 onTap: _selecionarData,
               ),
               const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: _tipo,
+              DropdownButtonFormField<PagamentoTipo>(
+                key: ValueKey('fp_${_pagamentoTipo.dbValue}'),
+                initialValue: _pagamentoTipo,
                 decoration: const InputDecoration(
-                  labelText: 'Tipo',
+                  labelText: 'Meio de pagamento',
                   border: OutlineInputBorder(),
                 ),
                 items: const [
-                  DropdownMenuItem(value: 'Despesa', child: Text('Despesa')),
-                  DropdownMenuItem(value: 'Receita', child: Text('Receita')),
+                  DropdownMenuItem(value: PagamentoTipo.pix, child: Text('Pix')),
+                  DropdownMenuItem(value: PagamentoTipo.credito, child: Text('Credito')),
+                  DropdownMenuItem(value: PagamentoTipo.debito, child: Text('Debito')),
+                  DropdownMenuItem(value: PagamentoTipo.dinheiro, child: Text('Dinheiro')),
+                  DropdownMenuItem(
+                    value: PagamentoTipo.cartaoAlimentacao,
+                    child: Text('Cartao Alimentacao'),
+                  ),
                 ],
                 onChanged: (value) {
                   if (value == null) return;
                   setState(() {
-                    _tipo = value;
-                    _categoriaSelecionada = null;
+                    _pagamentoTipo = value;
+                    _cartaoCreditoId = null;
+                    _foodCardId = null;
+                    _parcelasController.text = '1';
                   });
                 },
               ),
+              if (_tipo == 'Despesa' && _pagamentoTipo == PagamentoTipo.credito) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  initialValue: _cartaoCreditoId,
+                  decoration: const InputDecoration(
+                    labelText: 'Selecionar Cartao',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: creditCards
+                      .where((c) => c.ativo)
+                      .map(
+                        (card) => DropdownMenuItem<int>(
+                          value: card.id,
+                          child: Text(card.nome),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    setState(() {
+                      _cartaoCreditoId = value;
+                    });
+                  },
+                  validator: (value) {
+                    if (value == null) return 'Selecione o cartao';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _parcelasController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Quantidade de parcelas (1 = a vista)',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (value) {
+                    final quantidade = int.tryParse(value ?? '');
+                    if (quantidade == null || quantidade <= 0) {
+                      return 'Informe a quantidade de parcelas';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+              if (_tipo == 'Despesa' &&
+                  _pagamentoTipo == PagamentoTipo.cartaoAlimentacao) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  initialValue: _foodCardId,
+                  decoration: const InputDecoration(
+                    labelText: 'Selecionar Vale Alimentacao',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: foodCards
+                      .where((f) => f.ativo)
+                      .map(
+                        (card) => DropdownMenuItem<int>(
+                          value: card.id,
+                          child: Text(card.nome),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    setState(() {
+                      _foodCardId = value;
+                    });
+                  },
+                  validator: (value) {
+                    if (value == null) return 'Selecione o vale alimentacao';
+                    return null;
+                  },
+                ),
+              ],
               const SizedBox(height: 16),
+              if (!_tipoFixo) ...[
+                DropdownButtonFormField<String>(
+                  key: ValueKey('tipo_$_tipo'),
+                  initialValue: _tipo,
+                  decoration: const InputDecoration(
+                    labelText: 'Tipo',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'Despesa', child: Text('Despesa')),
+                    DropdownMenuItem(value: 'Receita', child: Text('Receita')),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      _tipo = value;
+                      _categoriaSelecionada = null;
+                    });
+                  },
+                ),
+                const SizedBox(height: 16),
+              ],
               DropdownButtonFormField<int>(
-                value: _categoriaSelecionada,
+                key: ValueKey('cat_$_tipo'),
+                initialValue: _categoriaSelecionada,
                 decoration: const InputDecoration(
                   labelText: 'Categoria',
                   border: OutlineInputBorder(),

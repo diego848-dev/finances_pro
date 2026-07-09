@@ -4,9 +4,13 @@ class RecorrenciaModel {
   final double valor;
   final int categoriaId;
   final String tipo;
+  final String formaPagamento;
+  final int? cartaoCreditoId;
+  final int? foodCardId;
   final int dia;
-  final bool ativo;
-  final String? ultimaGeracao;
+  final bool ativa;
+  final String dataPrimeiraExecucao;
+  final String proximaExecucao;
   final String criadoEm;
 
   const RecorrenciaModel({
@@ -15,9 +19,13 @@ class RecorrenciaModel {
     required this.valor,
     required this.categoriaId,
     required this.tipo,
+    this.formaPagamento = 'pix',
+    this.cartaoCreditoId,
+    this.foodCardId,
     required this.dia,
-    this.ativo = true,
-    this.ultimaGeracao,
+    this.ativa = true,
+    required this.dataPrimeiraExecucao,
+    required this.proximaExecucao,
     required this.criadoEm,
   });
 
@@ -28,9 +36,14 @@ class RecorrenciaModel {
       'valor': valor,
       'categoriaId': categoriaId,
       'tipo': tipo,
+      'formaPagamento': formaPagamento,
+      'cartaoCreditoId': cartaoCreditoId,
+      'foodCardId': foodCardId,
       'dia': dia,
-      'ativo': ativo ? 1 : 0,
-      'ultimaGeracao': ultimaGeracao,
+      'ativa': ativa ? 1 : 0,
+      'ativo': ativa ? 1 : 0,
+      'dataPrimeiraExecucao': dataPrimeiraExecucao,
+      'proximaExecucao': proximaExecucao,
       'criadoEm': criadoEm,
     };
   }
@@ -42,9 +55,15 @@ class RecorrenciaModel {
       valor: (map['valor'] as num).toDouble(),
       categoriaId: map['categoriaId'] as int,
       tipo: map['tipo'] as String,
-      dia: map['dia'] as int,
-      ativo: (map['ativo'] as int? ?? 1) == 1,
-      ultimaGeracao: map['ultimaGeracao'] as String?,
+      formaPagamento: (map['formaPagamento'] as String?) ?? 'pix',
+      cartaoCreditoId: map['cartaoCreditoId'] as int?,
+      foodCardId: map['foodCardId'] as int?,
+      dia: (map['dia'] as int?) ?? 1,
+      ativa: ((map['ativa'] as int?) ?? (map['ativo'] as int?) ?? 1) == 1,
+      dataPrimeiraExecucao:
+          map['dataPrimeiraExecucao'] as String? ?? map['criadoEm'] as String? ?? '',
+      proximaExecucao:
+          map['proximaExecucao'] as String? ?? map['dataPrimeiraExecucao'] as String? ?? '',
       criadoEm: map['criadoEm'] as String? ?? '',
     );
   }
@@ -55,9 +74,13 @@ class RecorrenciaModel {
     double? valor,
     int? categoriaId,
     String? tipo,
+    String? formaPagamento,
+    int? cartaoCreditoId,
+    int? foodCardId,
     int? dia,
-    bool? ativo,
-    String? ultimaGeracao,
+    bool? ativa,
+    String? dataPrimeiraExecucao,
+    String? proximaExecucao,
     String? criadoEm,
   }) {
     return RecorrenciaModel(
@@ -66,9 +89,13 @@ class RecorrenciaModel {
       valor: valor ?? this.valor,
       categoriaId: categoriaId ?? this.categoriaId,
       tipo: tipo ?? this.tipo,
+      formaPagamento: formaPagamento ?? this.formaPagamento,
+      cartaoCreditoId: cartaoCreditoId ?? this.cartaoCreditoId,
+      foodCardId: foodCardId ?? this.foodCardId,
       dia: dia ?? this.dia,
-      ativo: ativo ?? this.ativo,
-      ultimaGeracao: ultimaGeracao ?? this.ultimaGeracao,
+      ativa: ativa ?? this.ativa,
+      dataPrimeiraExecucao: dataPrimeiraExecucao ?? this.dataPrimeiraExecucao,
+      proximaExecucao: proximaExecucao ?? this.proximaExecucao,
       criadoEm: criadoEm ?? this.criadoEm,
     );
   }

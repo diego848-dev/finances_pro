@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/database/database_helper.dart';
+import 'core/services/food_card_service.dart';
 import 'core/theme/app_theme.dart';
 import 'views/main_screen.dart';
 import 'dart:io';
@@ -8,8 +9,10 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:provider/provider.dart';
 import 'package:finances_pro/viewmodels/categoria_viewmodel.dart';
 import 'package:finances_pro/viewmodels/dashboard_viewmodel.dart';
+import 'package:finances_pro/viewmodels/food_card_viewmodel.dart';
 import 'package:finances_pro/viewmodels/parcelamento_viewmodel.dart';
 import 'package:finances_pro/viewmodels/recorrencia_viewmodel.dart';
+import 'package:finances_pro/viewmodels/credit_card_viewmodel.dart';
 import 'package:finances_pro/viewmodels/transacao_viewmodel.dart';
 
 Future<void> main() async {
@@ -26,7 +29,9 @@ Future<void> main() async {
 
   final categoriaViewModel = CategoriaViewModel();
   final dashboardViewModel = DashboardViewModel();
-  final transacaoViewModel = TransacaoViewModel();
+  final transacaoViewModel = TransacaoViewModel(
+    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+  );
   final parcelamentoViewModel = ParcelamentoViewModel(
     onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
     onDashboardUpdate: dashboardViewModel.carregarDashboard,
@@ -35,8 +40,17 @@ Future<void> main() async {
     onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
     onDashboardUpdate: dashboardViewModel.carregarDashboard,
   );
+  final creditCardViewModel = CreditCardViewModel(
+    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+    onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
+  );
+  final foodCardViewModel = FoodCardViewModel(
+    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+  );
 
   await categoriaViewModel.carregarCategorias();
+  await dashboardViewModel.carregarPreferencias();
+  await FoodCardService().processarRecargasRecorrentes();
 
   // Processa toda a automação financeira antes de exibir a UI
   await recorrenciaViewModel.processarRecorrencias(notificarMudancas: false);
@@ -46,6 +60,8 @@ Future<void> main() async {
   await dashboardViewModel.carregarDashboard();
   await recorrenciaViewModel.carregarRecorrencias();
   await parcelamentoViewModel.carregarParcelamentos();
+  await creditCardViewModel.carregarDados();
+  await foodCardViewModel.carregarCards();
 
   runApp(
     MultiProvider(
@@ -55,6 +71,8 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: transacaoViewModel),
         ChangeNotifierProvider.value(value: parcelamentoViewModel),
         ChangeNotifierProvider.value(value: recorrenciaViewModel),
+        ChangeNotifierProvider.value(value: creditCardViewModel),
+        ChangeNotifierProvider.value(value: foodCardViewModel),
       ],
       child: const FinancesProApp(),
     ),

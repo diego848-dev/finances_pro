@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/parcelamento_model.dart';
 import '../../viewmodels/categoria_viewmodel.dart';
+import '../../viewmodels/credit_card_viewmodel.dart';
 import '../../viewmodels/parcelamento_viewmodel.dart';
 import 'novo_parcelamento_page.dart';
 
@@ -11,6 +12,14 @@ class ParcelamentosPage extends StatelessWidget {
 
   String _formatarMoeda(double value) {
     return 'R\$ ${value.toStringAsFixed(2).replaceAll('.', ',')}';
+  }
+
+  String _formatarData(String value) {
+    final data = DateTime.tryParse(value);
+    if (data == null) return '--/--/----';
+    final dia = data.day.toString().padLeft(2, '0');
+    final mes = data.month.toString().padLeft(2, '0');
+    return '$dia/$mes/${data.year}';
   }
 
   @override
@@ -60,6 +69,7 @@ class ParcelamentosPage extends StatelessWidget {
                           return _ParcelamentoCard(
                             parcelamento: viewModel.parcelamentos[index],
                             formatarMoeda: _formatarMoeda,
+                            formatarData: _formatarData,
                           );
                         },
                       ),
@@ -88,14 +98,22 @@ class _ParcelamentoCard extends StatelessWidget {
   const _ParcelamentoCard({
     required this.parcelamento,
     required this.formatarMoeda,
+    required this.formatarData,
   });
 
   final ParcelamentoModel parcelamento;
   final String Function(double value) formatarMoeda;
+  final String Function(String value) formatarData;
 
   @override
   Widget build(BuildContext context) {
     final categoria = context.watch<CategoriaViewModel>().getById(parcelamento.categoriaId);
+    final cards = context.watch<CreditCardViewModel>().cards;
+    final card = parcelamento.cartaoCreditoId == null
+      ? null
+      : cards.where((c) => c.id == parcelamento.cartaoCreditoId).isEmpty
+        ? null
+        : cards.firstWhere((c) => c.id == parcelamento.cartaoCreditoId);
     final categoriaNome = categoria?.nome ?? '—';
     final isReceita = parcelamento.tipo == 'Receita';
     final color = isReceita ? const Color(0xFF43A047) : const Color(0xFFE53935);
@@ -113,7 +131,7 @@ class _ParcelamentoCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 CircleAvatar(
-                  backgroundColor: color.withOpacity(0.15),
+                  backgroundColor: color.withValues(alpha: 0.15),
                   child: Icon(icon, color: color),
                 ),
                 const SizedBox(width: 12),
@@ -130,14 +148,26 @@ class _ParcelamentoCard extends StatelessWidget {
                         categoriaNome,
                         style: const TextStyle(fontSize: 12, color: Colors.black54),
                       ),
+                      if (card != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Cartao: ${card.nome}',
+                          style: const TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                      ],
                       const SizedBox(height: 2),
                       Text(
-                        'Parcela ${parcelamento.parcelaAtual}/${parcelamento.quantidadeParcelas}',
+                        'Parcela ${parcelamento.parcelaAtual}/${parcelamento.totalParcelas}',
                         style: const TextStyle(fontSize: 12, color: Colors.black45),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Vencimento dia ${parcelamento.dia} · ${parcelamento.formaPagamento}',
+                        'Restante: ${parcelamento.totalParcelas - parcelamento.parcelaAtual}',
+                        style: const TextStyle(fontSize: 12, color: Colors.black45),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Próxima: ${formatarData(parcelamento.proximaParcela)} · ${parcelamento.formaPagamento}',
                         style: const TextStyle(fontSize: 12, color: Colors.black45),
                       ),
                     ],
@@ -152,15 +182,19 @@ class _ParcelamentoCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      parcelamento.ativo ? 'Ativo' : 'Inativo',
+                      parcelamento.encerrado
+                          ? 'Encerrado'
+                          : (parcelamento.ativa ? 'Ativo' : 'Inativo'),
                       style: TextStyle(
-                        color: parcelamento.ativo ? Colors.green : Colors.grey,
+                        color: parcelamento.encerrado
+                            ? Colors.blueGrey
+                            : (parcelamento.ativa ? Colors.green : Colors.grey),
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Switch(
-                      value: parcelamento.ativo,
+                      value: parcelamento.ativa,
                       onChanged: (value) {
                         final id = parcelamento.id;
                         if (id == null) return;

@@ -6,20 +6,44 @@ import '../models/transacao_model.dart';
 class TransacaoRepository {
   final DatabaseHelper _databaseHelper = DatabaseHelper.instance;
 
-  Future<void> _ensureOrigemColumn(DatabaseExecutor db) async {
+  Future<void> _ensureColumns(DatabaseExecutor db) async {
     final columns = await db.rawQuery('PRAGMA table_info(transacoes)');
     final hasOrigem = columns.any((column) => column['name'] == 'origem');
+    final hasFormaPagamento = columns.any((column) => column['name'] == 'formaPagamento');
+    final hasCartaoCreditoId = columns.any((column) => column['name'] == 'cartaoCreditoId');
+    final hasFoodCardId = columns.any((column) => column['name'] == 'foodCardId');
+    final hasQuantidadeParcelas = columns.any((column) => column['name'] == 'quantidadeParcelas');
 
     if (!hasOrigem) {
       await db.execute(
         "ALTER TABLE transacoes ADD COLUMN origem TEXT NOT NULL DEFAULT 'manual'",
       );
     }
+
+    if (!hasFormaPagamento) {
+      await db.execute(
+        "ALTER TABLE transacoes ADD COLUMN formaPagamento TEXT NOT NULL DEFAULT 'pix'",
+      );
+    }
+
+    if (!hasCartaoCreditoId) {
+      await db.execute('ALTER TABLE transacoes ADD COLUMN cartaoCreditoId INTEGER');
+    }
+
+    if (!hasFoodCardId) {
+      await db.execute('ALTER TABLE transacoes ADD COLUMN foodCardId INTEGER');
+    }
+
+    if (!hasQuantidadeParcelas) {
+      await db.execute(
+        'ALTER TABLE transacoes ADD COLUMN quantidadeParcelas INTEGER NOT NULL DEFAULT 1',
+      );
+    }
   }
 
   Future<int> inserirTransacao(TransacaoModel transacao) async {
     final Database db = await _databaseHelper.database;
-    await _ensureOrigemColumn(db);
+    await _ensureColumns(db);
 
     return await db.insert(
       'transacoes',
@@ -28,9 +52,21 @@ class TransacaoRepository {
     );
   }
 
+  Future<int> inserirTransacaoComExecutor(
+    DatabaseExecutor executor,
+    TransacaoModel transacao,
+  ) async {
+    await _ensureColumns(executor);
+    return executor.insert(
+      'transacoes',
+      transacao.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
   Future<int> atualizarTransacao(TransacaoModel transacao) async {
     final Database db = await _databaseHelper.database;
-    await _ensureOrigemColumn(db);
+    await _ensureColumns(db);
 
     return await db.update(
       'transacoes',
@@ -52,7 +88,7 @@ class TransacaoRepository {
 
   Future<List<TransacaoModel>> listarTransacoes() async {
     final Database db = await _databaseHelper.database;
-    await _ensureOrigemColumn(db);
+    await _ensureColumns(db);
 
     final List<Map<String, dynamic>> maps = await db.query(
       'transacoes',
@@ -64,7 +100,7 @@ class TransacaoRepository {
 
   Future<TransacaoModel?> buscarPorId(int id) async {
     final Database db = await _databaseHelper.database;
-    await _ensureOrigemColumn(db);
+    await _ensureColumns(db);
 
     final result = await db.query(
       'transacoes',
@@ -79,7 +115,7 @@ class TransacaoRepository {
 
   Future<List<TransacaoModel>> listarUltimos(int limite) async {
     final Database db = await _databaseHelper.database;
-    await _ensureOrigemColumn(db);
+    await _ensureColumns(db);
 
     final List<Map<String, dynamic>> maps = await db.query(
       'transacoes',
@@ -103,6 +139,26 @@ class TransacaoRepository {
       columns: const ['id'],
       where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND substr(data, 1, 7) = ?',
       whereArgs: [origem, descricao, categoriaId, tipo, mesReferencia],
+      limit: 1,
+    );
+
+    return result.isNotEmpty;
+  }
+
+  Future<bool> existeTransacaoAutomaticaNaData(
+    DatabaseExecutor executor, {
+    required String origem,
+    required String descricao,
+    required int categoriaId,
+    required String tipo,
+    required String dataReferencia,
+  }) async {
+    final result = await executor.query(
+      'transacoes',
+      columns: const ['id'],
+      where:
+          'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
+      whereArgs: [origem, descricao, categoriaId, tipo, dataReferencia],
       limit: 1,
     );
 

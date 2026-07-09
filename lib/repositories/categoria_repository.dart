@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/database/database_helper.dart';
@@ -28,9 +29,9 @@ class CategoriaRepository {
 
     final result = maps.map((map) => CategoriaModel.fromMap(map)).toList();
     
-    print('[DEBUG Repository] Categorias listadas do banco: ${result.length}');
+    debugPrint('[DEBUG Repository] Categorias listadas do banco: ${result.length}');
     for (var cat in result) {
-      print('  [DB] ${cat.nome} - tipo: ${cat.tipo}');
+      debugPrint('  [DB] ${cat.nome} - tipo: ${cat.tipo}');
     }
 
     return result;
@@ -188,9 +189,9 @@ class CategoriaRepository {
       ),
     ];
 
-    print('[DEBUG Repository] Iniciando inserção de ${categoriasPadrao.length} categorias padrão');
+    debugPrint('[DEBUG Repository] Iniciando inserção de ${categoriasPadrao.length} categorias padrão');
     for (var categoria in categoriasPadrao) {
-      print('  [INSERT] ${categoria.nome} (tipo: ${categoria.tipo})');
+      debugPrint('  [INSERT] ${categoria.nome} (tipo: ${categoria.tipo})');
       await db.insert(
         'categorias',
         categoria.toMap(),
@@ -213,7 +214,7 @@ class CategoriaRepository {
 
     // Se não há categorias de Receita, inserir as 4 padrão
     if (count == 0) {
-      print('[DEBUG Repository] Nenhuma categoria de RECEITA encontrada. Inserindo 4 padrão...');
+      debugPrint('[DEBUG Repository] Nenhuma categoria de RECEITA encontrada. Inserindo 4 padrão...');
 
       final categoriasReceita = [
         CategoriaModel(
@@ -247,7 +248,7 @@ class CategoriaRepository {
       ];
 
       for (var categoria in categoriasReceita) {
-        print('  [INSERT RECEITA] ${categoria.nome}');
+        debugPrint('  [INSERT RECEITA] ${categoria.nome}');
         await db.insert(
           'categorias',
           categoria.toMap(),
@@ -255,9 +256,9 @@ class CategoriaRepository {
         );
       }
 
-      print('[DEBUG Repository] ✓ 4 categorias de RECEITA inseridas com sucesso!');
+      debugPrint('[DEBUG Repository] ✓ 4 categorias de RECEITA inseridas com sucesso!');
     } else {
-      print('[DEBUG Repository] Categorias de RECEITA já existem ($count). Pulando inserção.');
+      debugPrint('[DEBUG Repository] Categorias de RECEITA já existem ($count). Pulando inserção.');
     }
   }
 }

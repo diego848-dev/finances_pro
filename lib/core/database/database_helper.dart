@@ -26,7 +26,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 8,
+      version: 11,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -40,6 +40,14 @@ class DatabaseHelper {
     await db.execute(_createRecorrencias);
 
     await db.execute(_createParcelamentos);
+
+    await db.execute(_createCreditCards);
+
+    await db.execute(_createCreditCardInvoices);
+
+    await db.execute(_createCreditCardInstallments);
+
+    await db.execute(_createFoodCards);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -131,6 +139,304 @@ class DatabaseHelper {
         }
       }
     }
+
+    if (oldVersion < 9) {
+      await _migrarRecorrenciasParaProximaExecucao(db);
+      await _migrarParcelamentosParaProximaParcela(db);
+    }
+
+    if (oldVersion < 10) {
+      await _migrarFormaPagamento(db);
+    }
+
+    if (oldVersion < 11) {
+      await _migrarCartaoCreditoEValeAlimentacao(db);
+    }
+  }
+
+  Future<void> _migrarCartaoCreditoEValeAlimentacao(Database db) async {
+    final transacoesColumns = await db.rawQuery('PRAGMA table_info(transacoes)');
+    final transacoesColumnNames = transacoesColumns
+        .map((c) => c['name'] as String)
+        .toSet();
+
+    if (!transacoesColumnNames.contains('cartaoCreditoId')) {
+      await db.execute('ALTER TABLE transacoes ADD COLUMN cartaoCreditoId INTEGER');
+    }
+    if (!transacoesColumnNames.contains('foodCardId')) {
+      await db.execute('ALTER TABLE transacoes ADD COLUMN foodCardId INTEGER');
+    }
+    if (!transacoesColumnNames.contains('quantidadeParcelas')) {
+      await db.execute(
+        'ALTER TABLE transacoes ADD COLUMN quantidadeParcelas INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+
+    final recorrenciasColumns = await db.rawQuery('PRAGMA table_info(recorrencias)');
+    final recorrenciasColumnNames = recorrenciasColumns
+        .map((c) => c['name'] as String)
+        .toSet();
+
+    if (!recorrenciasColumnNames.contains('cartaoCreditoId')) {
+      await db.execute('ALTER TABLE recorrencias ADD COLUMN cartaoCreditoId INTEGER');
+    }
+    if (!recorrenciasColumnNames.contains('foodCardId')) {
+      await db.execute('ALTER TABLE recorrencias ADD COLUMN foodCardId INTEGER');
+    }
+
+    final parcelamentosColumns = await db.rawQuery('PRAGMA table_info(parcelamentos)');
+    final parcelamentosColumnNames = parcelamentosColumns
+        .map((c) => c['name'] as String)
+        .toSet();
+
+    if (!parcelamentosColumnNames.contains('cartaoCreditoId')) {
+      await db.execute('ALTER TABLE parcelamentos ADD COLUMN cartaoCreditoId INTEGER');
+    }
+
+    final creditCardTables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='credit_cards'",
+    );
+    if (creditCardTables.isEmpty) {
+      await db.execute(_createCreditCards);
+    }
+
+    final invoicesTables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='credit_card_invoices'",
+    );
+    if (invoicesTables.isEmpty) {
+      await db.execute(_createCreditCardInvoices);
+    }
+
+    final installmentsTables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='credit_card_installments'",
+    );
+    if (installmentsTables.isEmpty) {
+      await db.execute(_createCreditCardInstallments);
+    }
+
+    final foodCardsTables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='food_cards'",
+    );
+    if (foodCardsTables.isEmpty) {
+      await db.execute(_createFoodCards);
+    }
+  }
+
+  Future<void> _migrarFormaPagamento(Database db) async {
+    final transacoesColumns = await db.rawQuery('PRAGMA table_info(transacoes)');
+    final transacoesColumnNames = transacoesColumns
+        .map((c) => c['name'] as String)
+        .toSet();
+
+    if (!transacoesColumnNames.contains('formaPagamento')) {
+      await db.execute(
+        "ALTER TABLE transacoes ADD COLUMN formaPagamento TEXT NOT NULL DEFAULT 'pix'",
+      );
+    }
+
+    final recorrenciasTables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='recorrencias'",
+    );
+    if (recorrenciasTables.isNotEmpty) {
+      final recorrenciasColumns = await db.rawQuery('PRAGMA table_info(recorrencias)');
+      final recorrenciasColumnNames = recorrenciasColumns
+          .map((c) => c['name'] as String)
+          .toSet();
+
+      if (!recorrenciasColumnNames.contains('formaPagamento')) {
+        await db.execute(
+          "ALTER TABLE recorrencias ADD COLUMN formaPagamento TEXT NOT NULL DEFAULT 'pix'",
+        );
+      }
+    }
+  }
+
+  Future<void> _migrarRecorrenciasParaProximaExecucao(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(recorrencias)');
+    final columnNames = columns.map((c) => c['name'] as String).toSet();
+
+    if (!columnNames.contains('ativa')) {
+      await db.execute(
+        'ALTER TABLE recorrencias ADD COLUMN ativa INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+    if (!columnNames.contains('dataPrimeiraExecucao')) {
+      await db.execute(
+        "ALTER TABLE recorrencias ADD COLUMN dataPrimeiraExecucao TEXT NOT NULL DEFAULT ''",
+      );
+    }
+    if (!columnNames.contains('proximaExecucao')) {
+      await db.execute(
+        "ALTER TABLE recorrencias ADD COLUMN proximaExecucao TEXT NOT NULL DEFAULT ''",
+      );
+    }
+
+    await db.execute('UPDATE recorrencias SET ativa = COALESCE(ativo, 1)');
+
+    final rows = await db.query(
+      'recorrencias',
+      columns: [
+        'id',
+        'dia',
+        'criadoEm',
+        'dataPrimeiraExecucao',
+        'proximaExecucao',
+      ],
+    );
+
+    for (final row in rows) {
+      final id = row['id'] as int?;
+      if (id == null) continue;
+
+      final dia = (row['dia'] as int?) ?? 1;
+      final criadoEm = row['criadoEm'] as String?;
+      final referencia = _parseDateOrNull(criadoEm) ?? DateTime.now();
+      final primeiraExecucao = _calcularPrimeiraExecucaoPorDia(
+        dia: dia,
+        referencia: referencia,
+      );
+
+      final dataPrimeiraExecucaoAtual = (row['dataPrimeiraExecucao'] as String?) ?? '';
+      final proximaExecucaoAtual = (row['proximaExecucao'] as String?) ?? '';
+
+      await db.update(
+        'recorrencias',
+        {
+          if (dataPrimeiraExecucaoAtual.isEmpty)
+            'dataPrimeiraExecucao': _toDateOnly(primeiraExecucao),
+          if (proximaExecucaoAtual.isEmpty)
+            'proximaExecucao': _toDateOnly(primeiraExecucao),
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+  }
+
+  Future<void> _migrarParcelamentosParaProximaParcela(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(parcelamentos)');
+    final columnNames = columns.map((c) => c['name'] as String).toSet();
+
+    if (!columnNames.contains('ativa')) {
+      await db.execute(
+        'ALTER TABLE parcelamentos ADD COLUMN ativa INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+    if (!columnNames.contains('dataPrimeiraParcela')) {
+      await db.execute(
+        "ALTER TABLE parcelamentos ADD COLUMN dataPrimeiraParcela TEXT NOT NULL DEFAULT ''",
+      );
+    }
+    if (!columnNames.contains('proximaParcela')) {
+      await db.execute(
+        "ALTER TABLE parcelamentos ADD COLUMN proximaParcela TEXT NOT NULL DEFAULT ''",
+      );
+    }
+    if (!columnNames.contains('totalParcelas')) {
+      await db.execute(
+        'ALTER TABLE parcelamentos ADD COLUMN totalParcelas INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+    if (!columnNames.contains('encerrado')) {
+      await db.execute(
+        'ALTER TABLE parcelamentos ADD COLUMN encerrado INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+
+    await db.execute('UPDATE parcelamentos SET ativa = COALESCE(ativo, 1)');
+    await db.execute(
+      'UPDATE parcelamentos SET totalParcelas = COALESCE(quantidadeParcelas, totalParcelas, 1)',
+    );
+
+    final rows = await db.query(
+      'parcelamentos',
+      columns: [
+        'id',
+        'dia',
+        'criadoEm',
+        'parcelaAtual',
+        'totalParcelas',
+        'dataPrimeiraParcela',
+        'proximaParcela',
+      ],
+    );
+
+    for (final row in rows) {
+      final id = row['id'] as int?;
+      if (id == null) continue;
+
+      final dia = (row['dia'] as int?) ?? 1;
+      final criadoEm = row['criadoEm'] as String?;
+      final referencia = _parseDateOrNull(criadoEm) ?? DateTime.now();
+      final primeiraParcela = _calcularPrimeiraExecucaoPorDia(
+        dia: dia,
+        referencia: referencia,
+      );
+
+      final totalParcelas = (row['totalParcelas'] as int?) ?? 1;
+      final parcelaAtualLegada = (row['parcelaAtual'] as int?) ?? 1;
+      final parcelaAtual = parcelaAtualLegada > 0 ? parcelaAtualLegada - 1 : 0;
+      final proximaParcela = _adicionarMeses(primeiraParcela, parcelaAtual);
+      final dataPrimeiraParcelaAtual = (row['dataPrimeiraParcela'] as String?) ?? '';
+      final proximaParcelaAtual = (row['proximaParcela'] as String?) ?? '';
+
+      await db.update(
+        'parcelamentos',
+        {
+          'parcelaAtual': parcelaAtual,
+          'encerrado': parcelaAtual >= totalParcelas ? 1 : 0,
+          if (dataPrimeiraParcelaAtual.isEmpty)
+            'dataPrimeiraParcela': _toDateOnly(primeiraParcela),
+          if (proximaParcelaAtual.isEmpty)
+            'proximaParcela': _toDateOnly(proximaParcela),
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+  }
+
+  DateTime _calcularPrimeiraExecucaoPorDia({
+    required int dia,
+    required DateTime referencia,
+  }) {
+    final base = DateTime(referencia.year, referencia.month, referencia.day);
+    final diaNormalizado = dia < 1 ? 1 : (dia > 31 ? 31 : dia);
+    final ultimoDiaMes = DateTime(base.year, base.month + 1, 0).day;
+    final diaEfetivo = diaNormalizado > ultimoDiaMes ? ultimoDiaMes : diaNormalizado;
+    final candidato = DateTime(base.year, base.month, diaEfetivo);
+
+    if (!candidato.isBefore(base)) {
+      return candidato;
+    }
+
+    final proximoMes = DateTime(base.year, base.month + 1, 1);
+    final ultimoDiaProximoMes = DateTime(proximoMes.year, proximoMes.month + 1, 0).day;
+    final proximoDia = diaNormalizado > ultimoDiaProximoMes ? ultimoDiaProximoMes : diaNormalizado;
+
+    return DateTime(proximoMes.year, proximoMes.month, proximoDia);
+  }
+
+  DateTime _adicionarMeses(DateTime data, int meses) {
+    final totalMeses = (data.month - 1) + meses;
+    final ano = data.year + (totalMeses ~/ 12);
+    final mes = (totalMeses % 12) + 1;
+    final ultimoDiaMes = DateTime(ano, mes + 1, 0).day;
+    final dia = data.day > ultimoDiaMes ? ultimoDiaMes : data.day;
+
+    return DateTime(ano, mes, dia);
+  }
+
+  DateTime? _parseDateOrNull(String? value) {
+    if (value == null || value.isEmpty) return null;
+    return DateTime.tryParse(value);
+  }
+
+  String _toDateOnly(DateTime data) {
+    final ano = data.year.toString().padLeft(4, '0');
+    final mes = data.month.toString().padLeft(2, '0');
+    final dia = data.day.toString().padLeft(2, '0');
+    return '$ano-$mes-$dia';
   }
 
   Future<void> inicializarDadosPadrao() async {
@@ -165,6 +471,10 @@ class DatabaseHelper {
       data TEXT NOT NULL,
       categoriaId INTEGER NOT NULL,
       tipo TEXT NOT NULL,
+      formaPagamento TEXT NOT NULL DEFAULT 'pix',
+      cartaoCreditoId INTEGER,
+      foodCardId INTEGER,
+      quantidadeParcelas INTEGER NOT NULL DEFAULT 1,
       origem TEXT NOT NULL DEFAULT 'manual',
       pago INTEGER NOT NULL DEFAULT 0,
       recorrente INTEGER NOT NULL DEFAULT 0,
@@ -180,8 +490,14 @@ class DatabaseHelper {
       valor REAL NOT NULL,
       categoriaId INTEGER NOT NULL,
       tipo TEXT NOT NULL,
+      formaPagamento TEXT NOT NULL DEFAULT 'pix',
+      cartaoCreditoId INTEGER,
+      foodCardId INTEGER,
       dia INTEGER NOT NULL,
       ativo INTEGER NOT NULL DEFAULT 1,
+      ativa INTEGER NOT NULL DEFAULT 1,
+      dataPrimeiraExecucao TEXT NOT NULL,
+      proximaExecucao TEXT NOT NULL,
       ultimaGeracao TEXT,
       criadoEm TEXT NOT NULL DEFAULT '',
       FOREIGN KEY (categoriaId) REFERENCES categorias(id)
@@ -194,15 +510,85 @@ class DatabaseHelper {
       descricao TEXT NOT NULL,
       valorParcela REAL NOT NULL,
       quantidadeParcelas INTEGER NOT NULL,
-      parcelaAtual INTEGER NOT NULL DEFAULT 1,
+      totalParcelas INTEGER NOT NULL,
+      parcelaAtual INTEGER NOT NULL DEFAULT 0,
       categoriaId INTEGER NOT NULL,
       formaPagamento TEXT NOT NULL,
+      cartaoCreditoId INTEGER,
       tipo TEXT NOT NULL,
       dia INTEGER NOT NULL,
       ativo INTEGER NOT NULL DEFAULT 1,
+      ativa INTEGER NOT NULL DEFAULT 1,
+      encerrado INTEGER NOT NULL DEFAULT 0,
+      dataPrimeiraParcela TEXT NOT NULL,
+      proximaParcela TEXT NOT NULL,
       ultimaGeracao TEXT,
       criadoEm TEXT NOT NULL,
       FOREIGN KEY (categoriaId) REFERENCES categorias(id)
+    );
+  ''';
+
+  static const String _createCreditCards = '''
+    CREATE TABLE credit_cards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL,
+      banco TEXT NOT NULL,
+      bandeira TEXT NOT NULL,
+      cor TEXT NOT NULL,
+      limiteTotal REAL NOT NULL,
+      limiteUtilizado REAL NOT NULL DEFAULT 0,
+      diaFechamento INTEGER NOT NULL,
+      diaVencimento INTEGER NOT NULL,
+      ativo INTEGER NOT NULL DEFAULT 1,
+      dataCriacao TEXT NOT NULL
+    );
+  ''';
+
+  static const String _createCreditCardInvoices = '''
+    CREATE TABLE credit_card_invoices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cartaoId INTEGER NOT NULL,
+      competencia TEXT NOT NULL,
+      fechamento TEXT NOT NULL,
+      vencimento TEXT NOT NULL,
+      valorTotal REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'aberta',
+      dataPagamento TEXT,
+      contaOrigemPagamento TEXT,
+      UNIQUE(cartaoId, competencia),
+      FOREIGN KEY (cartaoId) REFERENCES credit_cards(id)
+    );
+  ''';
+
+  static const String _createCreditCardInstallments = '''
+    CREATE TABLE credit_card_installments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cartaoId INTEGER NOT NULL,
+      invoiceId INTEGER NOT NULL,
+      descricaoCompra TEXT NOT NULL,
+      numero INTEGER NOT NULL,
+      quantidade INTEGER NOT NULL,
+      valor REAL NOT NULL,
+      competencia TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'aberta',
+      FOREIGN KEY (cartaoId) REFERENCES credit_cards(id),
+      FOREIGN KEY (invoiceId) REFERENCES credit_card_invoices(id)
+    );
+  ''';
+
+  static const String _createFoodCards = '''
+    CREATE TABLE food_cards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nome TEXT NOT NULL,
+      operadora TEXT NOT NULL,
+      saldoAtual REAL NOT NULL,
+      saldoInicial REAL NOT NULL,
+      valorRecarga REAL NOT NULL DEFAULT 0,
+      diaRecarga INTEGER NOT NULL DEFAULT 1,
+      recorrente INTEGER NOT NULL DEFAULT 0,
+      ativo INTEGER NOT NULL DEFAULT 1,
+      dataCriacao TEXT NOT NULL,
+      ultimaRecargaCompetencia TEXT
     );
   ''';
 }

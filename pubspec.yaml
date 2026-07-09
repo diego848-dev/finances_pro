@@ -32,17 +32,21 @@ dependencies:
     sdk: flutter
     
   provider: ^6.1.2
+  fl_chart: ^0.69.0
 
   sqflite: ^2.4.3
   sqflite_common_ffi: ^2.3.4
+  shared_preferences: ^2.3.2
   
   path: ^1.9.1
   path_provider: ^2.1.5
     
-
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  
+  # 🆕 Splash Screen Nativa
+  flutter_native_splash: ^2.4.0
 
 dev_dependencies:
   flutter_test:
@@ -54,6 +58,9 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  
+  # 🆕 Pacote para gerar ícones do aplicativo
+  flutter_launcher_icons: ^0.13.1
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -70,6 +77,10 @@ flutter:
   # assets:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
+  
+  # 🆕 Adicione a pasta de assets para o ícone
+  assets:
+    - assets/icon/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
@@ -96,3 +107,32 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# 🆕 Configuração do ícone do aplicativo
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#1565C0"  # Azul - cor do seu app
+  adaptive_icon_foreground: "assets/icon/icon.png"
+
+# 🆕 Configuração da Splash Screen Nativa
+flutter_native_splash:
+  color: "#1565C0"  # Cor de fundo (azul do seu app)
+  image: assets/icon/icon.png  # Seu ícone
+  branding: assets/icon/icon.png  # Logo menor (opcional)
+  color_dark: "#0D47A1"  # Cor de fundo no modo escuro
+  image_dark: assets/icon/icon.png
+  
+  # Android 12+
+  android_12:
+    color: "#1565C0"
+    image: assets/icon/icon.png
+  
+  # iOS
+  ios: true
+  
+  # Texto na parte inferior (opcional - descomente se quiser)
+  # android_gravity: center
+  # ios_gravity: center

@@ -96,6 +96,35 @@ class _RecorrenciaCard extends StatelessWidget {
 
   final RecorrenciaModel recorrencia;
 
+  String _formatarData(String value) {
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) return '--/--/----';
+    final dia = parsed.day.toString().padLeft(2, '0');
+    final mes = parsed.month.toString().padLeft(2, '0');
+    return '$dia/$mes/${parsed.year}';
+  }
+
+  String _formatarFormaPagamento(String value) {
+    switch (value.trim().toLowerCase()) {
+      case 'pix':
+        return 'Pix';
+      case 'credito':
+        return 'Crédito';
+      case 'debito':
+        return 'Débito';
+      case 'dinheiro':
+        return 'Dinheiro';
+      case 'cartaoalimentacao':
+      case 'cartao_alimentacao':
+      case 'cartao-alimentacao':
+      case 'cartao alimentacao':
+      case 'cartaoalimentação':
+        return 'Cartao Alimentacao';
+      default:
+        return value;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final categoriaVM = context.watch<CategoriaViewModel>();
@@ -121,7 +150,7 @@ class _RecorrenciaCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 CircleAvatar(
-                  backgroundColor: color.withOpacity(0.15),
+                  backgroundColor: color.withValues(alpha: 0.15),
                   child: Icon(icon, color: color),
                 ),
                 const SizedBox(width: 12),
@@ -143,7 +172,7 @@ class _RecorrenciaCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Todo dia ${recorrencia.dia} · ${recorrencia.tipo}',
+                        'Próxima: ${_formatarData(recorrencia.proximaExecucao)} · ${recorrencia.tipo} · ${_formatarFormaPagamento(recorrencia.formaPagamento)}',
                         style: const TextStyle(
                           fontSize: 12,
                           color: Colors.black45,
@@ -163,7 +192,7 @@ class _RecorrenciaCard extends StatelessWidget {
                       ),
                     ),
                     Switch(
-                      value: recorrencia.ativo,
+                      value: recorrencia.ativa,
                       onChanged: (value) {
                         final id = recorrencia.id;
                         if (id == null) return;

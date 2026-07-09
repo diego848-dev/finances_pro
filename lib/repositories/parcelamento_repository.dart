@@ -1,29 +1,34 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../core/database/database_helper.dart';
+import '../core/services/payment_integration_service.dart';
 import '../models/parcelamento_model.dart';
 import '../models/transacao_model.dart';
 import 'transacao_repository.dart';
 
 class ParcelamentoRepository {
   final DatabaseHelper _databaseHelper = DatabaseHelper.instance;
+  final PaymentIntegrationService _paymentIntegrationService =
+      PaymentIntegrationService();
 
   Future<int> inserir(ParcelamentoModel parcelamento) async {
     final Database db = await _databaseHelper.database;
+    final parcelamentoPronto = _prepararParaPersistencia(parcelamento);
 
     return await db.insert(
       'parcelamentos',
-      parcelamento.toMap(),
+      parcelamentoPronto.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
   Future<int> editar(ParcelamentoModel parcelamento) async {
     final Database db = await _databaseHelper.database;
+    final parcelamentoPronto = _prepararParaPersistencia(parcelamento);
 
     return await db.update(
       'parcelamentos',
-      parcelamento.toMap(),
+      parcelamentoPronto.toMap(),
       where: 'id = ?',
       whereArgs: [parcelamento.id],
     );
@@ -44,7 +49,7 @@ class ParcelamentoRepository {
 
     final maps = await db.query(
       'parcelamentos',
-      orderBy: 'ativo DESC, dia ASC, descricao ASC',
+      orderBy: 'encerrado ASC, proximaParcela ASC, descricao ASC',
     );
 
     return maps.map((map) => ParcelamentoModel.fromMap(map)).toList();
@@ -68,7 +73,7 @@ class ParcelamentoRepository {
 
     return await db.update(
       'parcelamentos',
-      {'ativo': 1},
+      {'ativa': 1, 'ativo': 1, 'encerrado': 0},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -79,7 +84,7 @@ class ParcelamentoRepository {
 
     return await db.update(
       'parcelamentos',
-      {'ativo': 0},
+      {'ativa': 0, 'ativo': 0},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -90,21 +95,20 @@ class ParcelamentoRepository {
 
     final maps = await db.query(
       'parcelamentos',
-      where: 'ativo = ?',
-      whereArgs: [1],
-      orderBy: 'dia ASC, descricao ASC',
+      where: 'ativa = ? AND encerrado = ?',
+      whereArgs: [1, 0],
+      orderBy: 'proximaParcela ASC, descricao ASC',
     );
 
     return maps.map((map) => ParcelamentoModel.fromMap(map)).toList();
   }
 
-  /// Gera uma parcela mensal quando necessário, sem duplicidade.
+  /// Gera parcelas pendentes até a data atual, sem duplicidade.
   /// Retorna o número de transações geradas.
   Future<int> processarParcelamentos() async {
     final transacaoRepository = TransacaoRepository();
     final Database db = await _databaseHelper.database;
-    final hoje = DateTime.now();
-    final mesAtual = '${hoje.year}-${hoje.month.toString().padLeft(2, '0')}';
+    final hoje = _normalizarData(DateTime.now());
     final ativos = await listarAtivos();
     int geradas = 0;
 
@@ -123,81 +127,189 @@ class ParcelamentoRepository {
         if (rows.isEmpty) return;
 
         final atual = ParcelamentoModel.fromMap(rows.first);
-        if (!atual.ativo) return;
+        if (!atual.ativa || atual.encerrado) return;
 
-        if (atual.parcelaAtual > atual.quantidadeParcelas) {
-          await txn.update(
-            'parcelamentos',
-            {'ativo': 0},
-            where: 'id = ?',
-            whereArgs: [id],
-          );
-          return;
-        }
+        final diaBase = _normalizarDia(atual.dia);
+        final totalParcelas = atual.totalParcelas <= 0 ? 1 : atual.totalParcelas;
+        var parcelaAtual = atual.parcelaAtual < 0 ? 0 : atual.parcelaAtual;
+        var proximaParcela =
+            _parseDateOnly(atual.proximaParcela) ??
+            _parseDateOnly(atual.dataPrimeiraParcela) ??
+            _calcularPrimeiraExecucao(dia: diaBase, referencia: hoje);
 
-        final ultimoDiaMes = DateTime(hoje.year, hoje.month + 1, 0).day;
-        final diaEfetivo = atual.dia > ultimoDiaMes ? ultimoDiaMes : atual.dia;
+        int protecaoLoop = 0;
 
-        if (diaEfetivo > hoje.day) return;
-        if (atual.ultimaGeracao == mesAtual) return;
+        while (!proximaParcela.isAfter(hoje) && parcelaAtual < totalParcelas) {
+          final dataReferencia = _toDateOnly(proximaParcela);
 
-        final existe = await transacaoRepository.existeTransacaoAutomaticaNoMes(
-          txn,
-          origem: 'parcelamento',
-          descricao: atual.descricao,
-          categoriaId: atual.categoriaId,
-          tipo: atual.tipo,
-          mesReferencia: mesAtual,
-        );
-
-        if (existe) {
-          final novaParcelaAtual = atual.parcelaAtual + 1;
-          await txn.update(
-            'parcelamentos',
-            {
-              'parcelaAtual': novaParcelaAtual,
-              'ultimaGeracao': mesAtual,
-              'ativo': novaParcelaAtual > atual.quantidadeParcelas ? 0 : 1,
-            },
-            where: 'id = ?',
-            whereArgs: [id],
-          );
-          return;
-        }
-
-        final diaStr = diaEfetivo.toString().padLeft(2, '0');
-        final mesStr = hoje.month.toString().padLeft(2, '0');
-        final dataTransacao = '${hoje.year}-$mesStr-$diaStr';
-        final novaParcelaAtual = atual.parcelaAtual + 1;
-
-        await txn.insert(
-          'transacoes',
-          TransacaoModel(
+          final existe = await transacaoRepository.existeTransacaoAutomaticaNaData(
+            txn,
+            origem: 'parcelamento',
             descricao: atual.descricao,
-            valor: atual.valorParcela,
-            data: dataTransacao,
             categoriaId: atual.categoriaId,
             tipo: atual.tipo,
-            origem: 'parcelamento',
-            recorrente: true,
-          ).toMap(),
-        );
+            dataReferencia: dataReferencia,
+          );
 
+          if (!existe) {
+            final novaTransacao = TransacaoModel(
+              descricao: atual.descricao,
+              valor: atual.valorParcela,
+              data: dataReferencia,
+              categoriaId: atual.categoriaId,
+              tipo: atual.tipo,
+              formaPagamento: atual.formaPagamento,
+              cartaoCreditoId: atual.cartaoCreditoId,
+              origem: 'parcelamento',
+              recorrente: true,
+            );
+
+            await txn.insert(
+              'transacoes',
+              novaTransacao.toMap(),
+            );
+
+            await _paymentIntegrationService.aplicarAoCriarTransacao(
+              transacao: novaTransacao,
+              executor: txn,
+            );
+
+            geradas++;
+          }
+
+          parcelaAtual++;
+          proximaParcela = _avancarProximoMes(
+            dataAtual: proximaParcela,
+            diaBase: diaBase,
+          );
+
+          protecaoLoop++;
+          if (protecaoLoop > 240) {
+            break;
+          }
+        }
+
+        final encerrado = parcelaAtual >= totalParcelas;
         await txn.update(
           'parcelamentos',
           {
-            'parcelaAtual': novaParcelaAtual,
-            'ultimaGeracao': mesAtual,
-            'ativo': novaParcelaAtual > atual.quantidadeParcelas ? 0 : 1,
+            'parcelaAtual': parcelaAtual,
+            'proximaParcela': _toDateOnly(proximaParcela),
+            'dia': diaBase,
+            'encerrado': encerrado ? 1 : 0,
+            'ativa': encerrado ? 0 : 1,
+            'ativo': encerrado ? 0 : 1,
           },
           where: 'id = ?',
           whereArgs: [id],
         );
-
-        geradas++;
       });
     }
 
     return geradas;
+  }
+
+  ParcelamentoModel _prepararParaPersistencia(ParcelamentoModel parcelamento) {
+    final diaBase = _normalizarDia(parcelamento.dia);
+    final referencia = _normalizarData(DateTime.now());
+    final primeiraParcela =
+        _parseDateOnly(parcelamento.dataPrimeiraParcela) ??
+        _calcularPrimeiraExecucao(dia: diaBase, referencia: referencia);
+    final proximaParcela =
+        _parseDateOnly(parcelamento.proximaParcela) ?? primeiraParcela;
+    final totalParcelas = parcelamento.totalParcelas <= 0 ? 1 : parcelamento.totalParcelas;
+    final parcelaAtual = parcelamento.parcelaAtual < 0 ? 0 : parcelamento.parcelaAtual;
+    final encerrado = parcelaAtual >= totalParcelas || parcelamento.encerrado;
+    final ativa = !encerrado && parcelamento.ativa;
+
+    return parcelamento.copyWith(
+      dia: diaBase,
+      totalParcelas: totalParcelas,
+      parcelaAtual: parcelaAtual,
+      formaPagamento: _normalizarFormaPagamento(parcelamento.formaPagamento),
+      ativa: ativa,
+      encerrado: encerrado,
+      dataPrimeiraParcela: _toDateOnly(primeiraParcela),
+      proximaParcela: _toDateOnly(proximaParcela),
+      criadoEm: parcelamento.criadoEm.isEmpty
+          ? DateTime.now().toIso8601String()
+          : parcelamento.criadoEm,
+    );
+  }
+
+  DateTime _calcularPrimeiraExecucao({
+    required int dia,
+    required DateTime referencia,
+  }) {
+    final hoje = _normalizarData(referencia);
+    final ultimoDiaMes = DateTime(hoje.year, hoje.month + 1, 0).day;
+    final diaEfetivo = dia > ultimoDiaMes ? ultimoDiaMes : dia;
+    final candidato = DateTime(hoje.year, hoje.month, diaEfetivo);
+
+    if (!candidato.isBefore(hoje)) {
+      return candidato;
+    }
+
+    return _avancarProximoMes(dataAtual: candidato, diaBase: dia);
+  }
+
+  DateTime _avancarProximoMes({
+    required DateTime dataAtual,
+    required int diaBase,
+  }) {
+    final ano = dataAtual.month == 12 ? dataAtual.year + 1 : dataAtual.year;
+    final mes = dataAtual.month == 12 ? 1 : dataAtual.month + 1;
+    final ultimoDiaMes = DateTime(ano, mes + 1, 0).day;
+    final dia = diaBase > ultimoDiaMes ? ultimoDiaMes : diaBase;
+
+    return DateTime(ano, mes, dia);
+  }
+
+  int _normalizarDia(int dia) {
+    if (dia < 1) return 1;
+    if (dia > 31) return 31;
+    return dia;
+  }
+
+  String _normalizarFormaPagamento(String value) {
+    final normalized = value.trim().toLowerCase();
+    switch (normalized) {
+      case 'pix':
+        return 'pix';
+      case 'credito':
+      case 'crédito':
+        return 'credito';
+      case 'debito':
+      case 'débito':
+        return 'debito';
+      case 'dinheiro':
+        return 'dinheiro';
+      case 'cartaoalimentacao':
+      case 'cartao_alimentacao':
+      case 'cartao-alimentacao':
+      case 'cartao alimentacao':
+      case 'cartaoalimentação':
+        return 'cartaoAlimentacao';
+      default:
+        return 'pix';
+    }
+  }
+
+  DateTime _normalizarData(DateTime data) {
+    return DateTime(data.year, data.month, data.day);
+  }
+
+  DateTime? _parseDateOnly(String value) {
+    if (value.isEmpty) return null;
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) return null;
+    return _normalizarData(parsed);
+  }
+
+  String _toDateOnly(DateTime data) {
+    final ano = data.year.toString().padLeft(4, '0');
+    final mes = data.month.toString().padLeft(2, '0');
+    final dia = data.day.toString().padLeft(2, '0');
+    return '$ano-$mes-$dia';
   }
 }
