@@ -43,6 +43,8 @@ class CreditCardViewModel extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
+    await _service.processarFaturasVencidas();
+
     _cards = await _repository.listar();
     _invoices = await _invoiceRepository.listarFaturas();
 
@@ -68,40 +70,84 @@ class CreditCardViewModel extends ChangeNotifier {
     onDashboardUpdate?.call();
   }
 
+  Future<void> criarFatura({
+    required int cartaoId,
+    required String competencia,
+    required DateTime vencimento,
+    double valorInicial = 0,
+  }) async {
+    await _service.criarFaturaManual(
+      cartaoId: cartaoId,
+      competencia: competencia,
+      vencimento: vencimento,
+      valorInicial: valorInicial,
+    );
+    await carregarDados();
+    onDashboardUpdate?.call();
+  }
+
   Future<void> pagarFatura({
     required int invoiceId,
     required String contaOrigem,
+    double? valor,
+    DateTime? dataPagamento,
   }) async {
     final invoice = _invoices.where((f) => f.id == invoiceId).isNotEmpty
         ? _invoices.firstWhere((f) => f.id == invoiceId)
         : await _invoiceRepository.buscarPorId(invoiceId);
 
+    if (invoice == null) return;
+
+    final valorPagamento = valor ?? invoice.saldoDevedor;
+    if (valorPagamento <= 0) return;
+
     await _service.pagarFatura(
       invoiceId: invoiceId,
       contaOrigem: contaOrigem,
-      dataPagamento: DateTime.now(),
+      dataPagamento: dataPagamento ?? DateTime.now(),
+      valor: valorPagamento,
     );
 
-    if (invoice != null && invoice.valorTotal > 0) {
-      final categoria = await _buscarCategoriaDespesaPadrao();
-      if (categoria != null) {
-        await _transacaoRepository.inserirTransacao(
-          TransacaoModel(
-            descricao: 'Pagamento fatura ${invoice.competencia}',
-            valor: invoice.valorTotal,
-            data: DateTime.now().toIso8601String().split('T').first,
-            categoriaId: categoria.id!,
-            tipo: 'Despesa',
-            formaPagamento: contaOrigem,
-            origem: 'fatura',
-          ),
-        );
-      }
+    final categoria = await _buscarCategoriaDespesaPadrao();
+    if (categoria != null) {
+      await _transacaoRepository.inserirTransacao(
+        TransacaoModel(
+          descricao: valorPagamento >= invoice.saldoDevedor - 0.009
+              ? 'Pagamento fatura ${invoice.competencia}'
+              : 'Pagamento parcial fatura ${invoice.competencia}',
+          valor: valorPagamento,
+          data: (dataPagamento ?? DateTime.now()).toIso8601String().split('T').first,
+          categoriaId: categoria.id!,
+          tipo: 'Despesa',
+          formaPagamento: contaOrigem,
+          origem: 'fatura',
+        ),
+      );
     }
 
     await carregarDados();
     onDashboardUpdate?.call();
     onTransacoesUpdate?.call();
+  }
+
+  Future<void> parcelarFatura({
+    required int invoiceId,
+    required int quantidadeParcelas,
+    required double taxaJurosMensal,
+  }) async {
+    await _service.parcelarSaldoDevedor(
+      invoiceId: invoiceId,
+      quantidadeParcelas: quantidadeParcelas,
+      taxaJurosMensal: taxaJurosMensal,
+    );
+    await carregarDados();
+    onDashboardUpdate?.call();
+  }
+
+  Future<void> excluirFatura(int invoiceId) async {
+    await _service.excluirFatura(invoiceId: invoiceId);
+    await carregarDados();
+    onDashboardUpdate?.call();
   }
 
   Future<CategoriaModel?> _buscarCategoriaDespesaPadrao() async {

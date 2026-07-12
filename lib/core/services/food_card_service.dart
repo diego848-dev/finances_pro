@@ -24,6 +24,21 @@ class FoodCardService {
     );
   }
 
+  /// 🆕 Adiciona saldo ao cartão (usado para reverter exclusões)
+  Future<void> adicionarSaldo({
+    required int foodCardId,
+    required double valor,
+    DatabaseExecutor? executor,
+  }) async {
+    if (valor <= 0) return;
+    await _repository.alterarSaldo(
+      foodCardId,
+      valor, // delta positivo = adiciona
+      bloquearNegativo: false,
+      executor: executor,
+    );
+  }
+
   Future<int> processarRecargasRecorrentes({
     DateTime? referencia,
     DatabaseExecutor? executor,

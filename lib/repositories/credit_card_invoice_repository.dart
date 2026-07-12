@@ -42,6 +42,8 @@ class CreditCardInvoiceRepository {
 
     final merged = atual.copyWith(
       valorTotal: invoice.valorTotal,
+      valorPago: invoice.valorPago,
+      valorRolado: invoice.valorRolado,
       fechamento: invoice.fechamento,
       vencimento: invoice.vencimento,
       status: invoice.status,
@@ -106,8 +108,11 @@ class CreditCardInvoiceRepository {
     return db.insert('credit_card_installments', installment.toMap());
   }
 
-  Future<List<CreditCardInstallmentModel>> listarParcelasPorFatura(int invoiceId) async {
-    final db = await _databaseHelper.database;
+  Future<List<CreditCardInstallmentModel>> listarParcelasPorFatura(
+    int invoiceId, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _databaseHelper.database;
     final rows = await db.query(
       'credit_card_installments',
       where: 'invoiceId = ?',
@@ -121,12 +126,32 @@ class CreditCardInvoiceRepository {
     final db = await _databaseHelper.database;
     final rows = await db.query(
       'credit_card_invoices',
-      orderBy: 'status ASC, vencimento ASC',
+      orderBy: 'vencimento DESC, competencia DESC',
     );
     return rows.map(CreditCardInvoiceModel.fromMap).toList();
   }
 
-  Future<CreditCardInvoiceModel?> buscarPorId(int id, {DatabaseExecutor? executor}) async {
+  Future<List<CreditCardInvoiceModel>> listarFaturasPendentes({
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _databaseHelper.database;
+    final rows = await db.query(
+      'credit_card_invoices',
+      where: 'status NOT IN (?, ?, ?)',
+      whereArgs: [
+        CreditCardInvoiceStatus.paga.dbValue,
+        CreditCardInvoiceStatus.rolada.dbValue,
+        CreditCardInvoiceStatus.parcelada.dbValue,
+      ],
+      orderBy: 'vencimento ASC',
+    );
+    return rows.map(CreditCardInvoiceModel.fromMap).toList();
+  }
+
+  Future<CreditCardInvoiceModel?> buscarPorId(
+    int id, {
+    DatabaseExecutor? executor,
+  }) async {
     final db = executor ?? await _databaseHelper.database;
     final rows = await db.query(
       'credit_card_invoices',
@@ -138,17 +163,36 @@ class CreditCardInvoiceRepository {
     return CreditCardInvoiceModel.fromMap(rows.first);
   }
 
-  Future<void> marcarFaturaComoPaga(
-    int invoiceId, {
-    required String contaOrigem,
-    required String dataPagamento,
+  Future<void> atualizarFatura(
+    CreditCardInvoiceModel invoice, {
     DatabaseExecutor? executor,
   }) async {
     final db = executor ?? await _databaseHelper.database;
     await db.update(
       'credit_card_invoices',
+      invoice.toMap(),
+      where: 'id = ?',
+      whereArgs: [invoice.id],
+    );
+  }
+
+  Future<void> registrarPagamento({
+    required int invoiceId,
+    required double valorPago,
+    required String contaOrigem,
+    required String dataPagamento,
+    required CreditCardInvoiceStatus novoStatus,
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _databaseHelper.database;
+    final invoice = await buscarPorId(invoiceId, executor: db);
+    if (invoice == null) return;
+
+    await db.update(
+      'credit_card_invoices',
       {
-        'status': CreditCardInvoiceStatus.paga.dbValue,
+        'valorPago': valorPago,
+        'status': novoStatus.dbValue,
         'contaOrigemPagamento': contaOrigem,
         'dataPagamento': dataPagamento,
       },
@@ -156,20 +200,67 @@ class CreditCardInvoiceRepository {
       whereArgs: [invoiceId],
     );
 
-    await db.update(
+    if (novoStatus == CreditCardInvoiceStatus.paga) {
+      await db.update(
+        'credit_card_installments',
+        {'status': CreditCardInstallmentStatus.paga.dbValue},
+        where: 'invoiceId = ?',
+        whereArgs: [invoiceId],
+      );
+    }
+  }
+
+  Future<void> marcarFaturaComoPaga(
+    int invoiceId, {
+    required String contaOrigem,
+    required String dataPagamento,
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _databaseHelper.database;
+    final invoice = await buscarPorId(invoiceId, executor: db);
+    if (invoice == null) return;
+
+    await registrarPagamento(
+      invoiceId: invoiceId,
+      valorPago: invoice.valorTotal,
+      contaOrigem: contaOrigem,
+      dataPagamento: dataPagamento,
+      novoStatus: CreditCardInvoiceStatus.paga,
+      executor: db,
+    );
+  }
+
+  Future<void> excluirFatura(int invoiceId, {DatabaseExecutor? executor}) async {
+    final db = executor ?? await _databaseHelper.database;
+    await db.delete(
       'credit_card_installments',
-      {'status': CreditCardInstallmentStatus.paga.dbValue},
       where: 'invoiceId = ?',
       whereArgs: [invoiceId],
     );
+    await db.delete(
+      'credit_card_invoices',
+      where: 'id = ?',
+      whereArgs: [invoiceId],
+    );
+  }
+
+  Future<double> somarParcelasAbertas(int invoiceId, {DatabaseExecutor? executor}) async {
+    final parcelas = await listarParcelasPorFatura(invoiceId, executor: executor);
+    return parcelas
+        .where((p) => p.status == CreditCardInstallmentStatus.aberta)
+        .fold<double>(0, (sum, p) => sum + p.valor);
   }
 
   Future<CreditCardInvoiceModel?> proximaFatura() async {
     final db = await _databaseHelper.database;
     final rows = await db.query(
       'credit_card_invoices',
-      where: 'status != ?',
-      whereArgs: [CreditCardInvoiceStatus.paga.dbValue],
+      where: 'status NOT IN (?, ?, ?)',
+      whereArgs: [
+        CreditCardInvoiceStatus.paga.dbValue,
+        CreditCardInvoiceStatus.rolada.dbValue,
+        CreditCardInvoiceStatus.parcelada.dbValue,
+      ],
       orderBy: 'vencimento ASC',
       limit: 1,
     );

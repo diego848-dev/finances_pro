@@ -13,7 +13,7 @@ class TransacaoRepository {
     final hasCartaoCreditoId = columns.any((column) => column['name'] == 'cartaoCreditoId');
     final hasFoodCardId = columns.any((column) => column['name'] == 'foodCardId');
     final hasQuantidadeParcelas = columns.any((column) => column['name'] == 'quantidadeParcelas');
-    final hasLancado = columns.any((column) => column['name'] == 'lancado'); // 🆕
+    final hasLancado = columns.any((column) => column['name'] == 'lancado');
 
     if (!hasOrigem) {
       await db.execute(
@@ -41,7 +41,6 @@ class TransacaoRepository {
       );
     }
 
-    // 🆕 Adiciona o campo lancado
     if (!hasLancado) {
       await db.execute(
         'ALTER TABLE transacoes ADD COLUMN lancado INTEGER NOT NULL DEFAULT 0',
@@ -49,16 +48,7 @@ class TransacaoRepository {
     }
   }
 
-  Future<int> inserirTransacao(TransacaoModel transacao) async {
-    final Database db = await _databaseHelper.database;
-    await _ensureColumns(db);
-
-    return await db.insert(
-      'transacoes',
-      transacao.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
+  // ==================== MÉTODOS COM EXECUTOR (para transações) ====================
 
   Future<int> inserirTransacaoComExecutor(
     DatabaseExecutor executor,
@@ -66,6 +56,45 @@ class TransacaoRepository {
   ) async {
     await _ensureColumns(executor);
     return executor.insert(
+      'transacoes',
+      transacao.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<int> atualizarTransacaoComExecutor(
+    DatabaseExecutor executor,
+    TransacaoModel transacao,
+  ) async {
+    await _ensureColumns(executor);
+    return executor.update(
+      'transacoes',
+      transacao.toMap(),
+      where: 'id = ?',
+      whereArgs: [transacao.id],
+    );
+  }
+
+  /// ✅ NOVO MÉTODO - Essencial para o ViewModel
+  Future<int> excluirTransacaoComExecutor(
+    DatabaseExecutor executor,
+    int id,
+  ) async {
+    await _ensureColumns(executor);
+    return executor.delete(
+      'transacoes',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  // ==================== MÉTODOS ANTIGOS (mantidos por compatibilidade) ====================
+
+  Future<int> inserirTransacao(TransacaoModel transacao) async {
+    final Database db = await _databaseHelper.database;
+    await _ensureColumns(db);
+
+    return await db.insert(
       'transacoes',
       transacao.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
@@ -86,6 +115,7 @@ class TransacaoRepository {
 
   Future<int> excluirTransacao(int id) async {
     final Database db = await _databaseHelper.database;
+    await _ensureColumns(db);   // ← adicionado
 
     return await db.delete(
       'transacoes',
@@ -93,6 +123,8 @@ class TransacaoRepository {
       whereArgs: [id],
     );
   }
+
+  // ==================== CONSULTAS ====================
 
   Future<List<TransacaoModel>> listarTransacoes() async {
     final Database db = await _databaseHelper.database;
@@ -117,7 +149,6 @@ class TransacaoRepository {
     );
 
     if (result.isEmpty) return null;
-
     return TransacaoModel.fromMap(result.first);
   }
 
@@ -134,13 +165,11 @@ class TransacaoRepository {
     return maps.map((map) => TransacaoModel.fromMap(map)).toList();
   }
 
-  /// 🆕 Busca contas a pagar (despesas futuras não lançadas)
   Future<List<TransacaoModel>> listarContasAPagar() async {
     final Database db = await _databaseHelper.database;
     await _ensureColumns(db);
 
-    final hoje = DateTime.now();
-    final hojeStr = hoje.toIso8601String().substring(0, 10);
+    final hojeStr = DateTime.now().toIso8601String().substring(0, 10);
 
     final List<Map<String, dynamic>> maps = await db.query(
       'transacoes',
@@ -159,13 +188,11 @@ class TransacaoRepository {
     return maps.map((map) => TransacaoModel.fromMap(map)).toList();
   }
 
-  /// 🆕 Busca contas vencidas (data <= hoje, não pagas e não lançadas)
   Future<List<TransacaoModel>> listarContasVencidas() async {
     final Database db = await _databaseHelper.database;
     await _ensureColumns(db);
 
-    final hoje = DateTime.now();
-    final hojeStr = hoje.toIso8601String().substring(0, 10);
+    final hojeStr = DateTime.now().toIso8601String().substring(0, 10);
 
     final List<Map<String, dynamic>> maps = await db.query(
       'transacoes',
@@ -175,7 +202,7 @@ class TransacaoRepository {
         AND foodCardId IS NULL 
         AND pago = 0 
         AND lancado = 0 
-        AND data <= ?
+        AND data < ?
       ''',
       whereArgs: [hojeStr],
       orderBy: 'data ASC',
@@ -183,6 +210,8 @@ class TransacaoRepository {
 
     return maps.map((map) => TransacaoModel.fromMap(map)).toList();
   }
+
+  // ==================== MÉTODOS AUXILIARES ====================
 
   Future<bool> existeTransacaoAutomaticaNoMes(
     DatabaseExecutor executor, {
@@ -214,12 +243,64 @@ class TransacaoRepository {
     final result = await executor.query(
       'transacoes',
       columns: const ['id'],
-      where:
-          'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
+      where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
       whereArgs: [origem, descricao, categoriaId, tipo, dataReferencia],
       limit: 1,
     );
 
     return result.isNotEmpty;
   }
+
+  Future<bool> existeLancamentoAutomaticoNaData({
+    required String descricao,
+    required int categoriaId,
+    required String tipo,
+    required String dataReferencia,
+  }) async {
+    final db = await _databaseHelper.database;
+    await _ensureColumns(db);
+
+    final result = await db.query(
+      'transacoes',
+      columns: const ['id'],
+      where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
+      whereArgs: ['automatico_vencimento', descricao, categoriaId, tipo, dataReferencia],
+      limit: 1,
+    );
+
+    return result.isNotEmpty;
+  }
+
+  Future<bool> existeLancamentoAutomaticoNaDataComExecutor({
+    required DatabaseExecutor executor,
+    required String descricao,
+    required int categoriaId,
+    required String tipo,
+    required String dataReferencia,
+  }) async {
+    final result = await executor.query(
+      'transacoes',
+      columns: const ['id'],
+      where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
+      whereArgs: ['automatico_vencimento', descricao, categoriaId, tipo, dataReferencia],
+      limit: 1,
+    );
+
+    return result.isNotEmpty;
+  }
+
+  Future<List<TransacaoModel>> listarTransacoesComExecutor(
+    DatabaseExecutor executor,
+  ) async {
+    await _ensureColumns(executor);
+
+    final List<Map<String, dynamic>> maps = await executor.query(
+      'transacoes',
+      orderBy: 'data DESC, id DESC',
+    );
+
+    return maps.map((map) => TransacaoModel.fromMap(map)).toList();
+  }
+
+  DatabaseHelper get databaseHelper => _databaseHelper;
 }

@@ -1,6 +1,9 @@
+// lib/main.dart
+
 import 'package:flutter/material.dart';
 
 import 'core/database/database_helper.dart';
+import 'core/services/credit_card_service.dart';
 import 'core/services/food_card_service.dart';
 import 'core/theme/app_theme.dart';
 import 'views/main_screen.dart';
@@ -29,32 +32,73 @@ Future<void> main() async {
 
   final categoriaViewModel = CategoriaViewModel();
   final dashboardViewModel = DashboardViewModel();
+
   final transacaoViewModel = TransacaoViewModel(
-    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+    onDashboardUpdate: () {
+      Future.microtask(() {
+        dashboardViewModel.carregarDashboard(); // 🔥 Só carrega o dashboard
+      });
+    },
   );
+
   final parcelamentoViewModel = ParcelamentoViewModel(
-    onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
-    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+    onTransacoesUpdate: () {
+      Future.microtask(() {
+        transacaoViewModel.carregarTransacoes();
+      });
+    },
+    onDashboardUpdate: () {
+      Future.microtask(() {
+        dashboardViewModel.carregarDashboard(); // 🔥 Só carrega o dashboard
+      });
+    },
   );
+
   final recorrenciaViewModel = RecorrenciaViewModel(
-    onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
-    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+    onTransacoesUpdate: () {
+      Future.microtask(() {
+        transacaoViewModel.carregarTransacoes();
+      });
+    },
+    onDashboardUpdate: () {
+      Future.microtask(() {
+        dashboardViewModel.carregarDashboard(); // 🔥 Só carrega o dashboard
+      });
+    },
   );
+
   final creditCardViewModel = CreditCardViewModel(
-    onDashboardUpdate: dashboardViewModel.carregarDashboard,
-    onTransacoesUpdate: transacaoViewModel.carregarTransacoes,
+    onDashboardUpdate: () {
+      Future.microtask(() {
+        dashboardViewModel.carregarDashboard(); // 🔥 Só carrega o dashboard
+      });
+    },
+    onTransacoesUpdate: () {
+      Future.microtask(() {
+        transacaoViewModel.carregarTransacoes();
+      });
+    },
   );
+
   final foodCardViewModel = FoodCardViewModel(
-    onDashboardUpdate: dashboardViewModel.carregarDashboard,
+    onDashboardUpdate: () {
+      Future.microtask(() {
+        dashboardViewModel.carregarDashboard(); // 🔥 Só carrega o dashboard
+      });
+    },
   );
 
   await categoriaViewModel.carregarCategorias();
   await dashboardViewModel.carregarPreferencias();
   await FoodCardService().processarRecargasRecorrentes();
+  await CreditCardService().processarFaturasVencidas();
 
   // Processa toda a automação financeira antes de exibir a UI
   await recorrenciaViewModel.processarRecorrencias(notificarMudancas: false);
   await parcelamentoViewModel.processarParcelamentos(notificarMudancas: false);
+
+  // 🔥 Processa vencimentos UMA ÚNICA VEZ na inicialização
+  await dashboardViewModel.processarVencimentos();
 
   await transacaoViewModel.carregarTransacoes();
   await dashboardViewModel.carregarDashboard();
@@ -94,4 +138,3 @@ class FinancesProApp extends StatelessWidget {
     );
   }
 }
-

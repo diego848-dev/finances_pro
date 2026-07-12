@@ -14,13 +14,41 @@ class DashboardPage extends StatefulWidget {
   State<DashboardPage> createState() => _DashboardPageState();
 }
 
-class _DashboardPageState extends State<DashboardPage> {
+class _DashboardPageState extends State<DashboardPage>
+    with AutomaticKeepAliveClientMixin, TickerProviderStateMixin {
   final PageController _pageController = PageController(viewportFraction: 0.92);
+
+  bool _isVisible = true;
+  late AnimationController _animationController;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    );
+
+    // Animação inicial ao abrir o app
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_isVisible) _animationController.forward(from: 0.0);
+    });
+  }
 
   @override
   void dispose() {
+    _animationController.dispose();
     _pageController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isVisible = ModalRoute.of(context)?.isCurrent ?? true;
   }
 
   Color _saldoColor(double saldo) {
@@ -42,7 +70,7 @@ class _DashboardPageState extends State<DashboardPage> {
     const meses = [
       'Janeiro',
       'Fevereiro',
-      'Marco',
+      'Março',
       'Abril',
       'Maio',
       'Junho',
@@ -53,7 +81,6 @@ class _DashboardPageState extends State<DashboardPage> {
       'Novembro',
       'Dezembro',
     ];
-
     final now = DateTime.now();
     return '${meses[now.month - 1]} ${now.year}';
   }
@@ -69,7 +96,6 @@ class _DashboardPageState extends State<DashboardPage> {
   // ============================================
   // ANIMAÇÃO DE NÚMERO GIRANDO (SLOT MACHINE)
   // ============================================
-
   Widget _buildAnimatedCurrency(
     BuildContext context,
     double value,
@@ -80,9 +106,10 @@ class _DashboardPageState extends State<DashboardPage> {
     );
 
     return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: value),
-      duration: const Duration(milliseconds: 900),
-      curve: Curves.easeOutCubic,
+      key: ValueKey('saldo_${value.toStringAsFixed(2)}'),
+      tween: Tween<double>(begin: 0, end: value),
+      duration: const Duration(milliseconds: 1100),
+      curve: Curves.easeOutExpo,
       builder: (context, animatedValue, child) {
         final text = _formatCurrency(animatedValue);
 
@@ -90,30 +117,22 @@ class _DashboardPageState extends State<DashboardPage> {
           mainAxisSize: MainAxisSize.min,
           children: List.generate(text.length, (index) {
             final char = text[index];
-
             return AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              switchInCurve: Curves.easeOut,
+              duration: const Duration(milliseconds: 280),
+              switchInCurve: Curves.easeOutBack,
               switchOutCurve: Curves.easeIn,
               transitionBuilder: (child, animation) {
-                final offsetAnimation = Tween<Offset>(
-                  begin: const Offset(0, 1),
-                  end: Offset.zero,
-                ).animate(animation);
-
-                return ClipRect(
-                  child: FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: offsetAnimation,
-                      child: child,
-                    ),
-                  ),
+                return SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.8),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
                 );
               },
               child: Text(
                 char,
-                key: ValueKey('$index-$char'),
+                key: ValueKey('$index-$char-${value.toStringAsFixed(2)}'),
                 style: rollingStyle,
               ),
             );
@@ -123,40 +142,29 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  // ============================================
-  // MÉTODOS PARA EXIBIR TRANSAÇÕES E RESUMOS
-  // ============================================
-
   Widget _buildTransactionTile(dynamic item) {
     if (item is Map<String, dynamic> && item['tipo'] == 'resumo_mes') {
       return _buildResumoMes(item);
     }
-
     if (item is Map<String, dynamic> && item['tipo'] == 'resumo_ano') {
       return _buildResumoAno(item);
     }
-
     if (item is TransacaoModel) {
       return _buildTransactionTileFromModel(item);
     }
-
     return const SizedBox.shrink();
   }
 
   Widget _buildResumoMes(Map<String, dynamic> resumo) {
     final totalDespesas = resumo['totalDespesas'] as double;
     final totalReceitas = resumo['totalReceitas'] as double;
-
     final mes = resumo['mes'] as String;
     final partes = mes.split('-');
     final ano = int.parse(partes[0]);
     final mesNum = int.parse(partes[1]);
 
     final now = DateTime.now();
-    final mesAtual = now.month;
-    final anoAtual = now.year;
-
-    if (ano == anoAtual && mesNum == mesAtual) {
+    if (ano == now.year && mesNum == now.month) {
       return const SizedBox.shrink();
     }
 
@@ -218,14 +226,10 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget _buildResumoAno(Map<String, dynamic> resumo) {
     final totalDespesas = resumo['totalDespesas'] as double;
     final totalReceitas = resumo['totalReceitas'] as double;
-
     final ano = resumo['ano'] as int;
     final now = DateTime.now();
-    final anoAtual = now.year;
 
-    if (ano == anoAtual) {
-      return const SizedBox.shrink();
-    }
+    if (ano == now.year) return const SizedBox.shrink();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -348,10 +352,18 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+
     return Scaffold(
       body: SafeArea(
         child: Consumer<DashboardViewModel>(
           builder: (context, viewModel, child) {
+            if (_isVisible) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _animationController.forward(from: 0.0);
+              });
+            }
+
             final pages = <Widget>[
               _buildSaldoPage(viewModel),
               if (viewModel.showCreditCard) _buildCreditCardPage(viewModel),
@@ -470,6 +482,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         ),
                       ),
                       const SizedBox(height: 24),
+
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Column(
@@ -530,10 +543,6 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  // ============================================
-  // NOVO CARD DE SALDO COM CONTAS A PAGAR (AJUSTADO)
-  // ============================================
-
   Widget _buildSaldoPage(DashboardViewModel viewModel) {
     final saldoColor = _saldoColor(viewModel.saldoAtual);
 
@@ -544,15 +553,10 @@ class _DashboardPageState extends State<DashboardPage> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            _saldoBackground(viewModel.saldoAtual),
-            Colors.white,
-          ],
+          colors: [_saldoBackground(viewModel.saldoAtual), Colors.white],
         ),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: saldoColor.withValues(alpha: 0.3),
-        ),
+        border: Border.all(color: saldoColor.withValues(alpha: 0.3)),
         boxShadow: [
           BoxShadow(
             color: saldoColor.withValues(alpha: 0.12),
@@ -565,39 +569,26 @@ class _DashboardPageState extends State<DashboardPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // ==========================================
-          // SALDO ATUAL
-          // ==========================================
           Row(
             children: [
               const Text(
                 'Saldo Atual',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               ),
               const Spacer(),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: saldoColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.account_balance_wallet_rounded,
-                  size: 16,
-                  color: saldoColor,
-                ),
+              Icon(
+                Icons.account_balance_wallet_rounded,
+                size: 18,
+                color: saldoColor,
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           _buildAnimatedCurrency(
             context,
             viewModel.saldoAtual,
             TextStyle(
-              fontSize: 28,
+              fontSize: 32,
               fontWeight: FontWeight.bold,
               color: saldoColor,
             ),
@@ -613,12 +604,8 @@ class _DashboardPageState extends State<DashboardPage> {
               fontWeight: FontWeight.w500,
             ),
           ),
-          
           const Divider(height: 16, thickness: 1),
 
-          // ==========================================
-          // SALDO DISPONÍVEL
-          // ==========================================
           Row(
             children: [
               const Icon(
@@ -629,10 +616,7 @@ class _DashboardPageState extends State<DashboardPage> {
               const SizedBox(width: 6),
               const Text(
                 'Saldo Disponível',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               ),
               const Spacer(),
               _buildAnimatedCurrency(
@@ -641,8 +625,8 @@ class _DashboardPageState extends State<DashboardPage> {
                 TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: viewModel.saldoDisponivel >= 0 
-                      ? const Color(0xFF43A047) 
+                  color: viewModel.saldoDisponivel >= 0
+                      ? const Color(0xFF43A047)
                       : const Color(0xFFE53935),
                 ),
               ),
@@ -653,25 +637,15 @@ class _DashboardPageState extends State<DashboardPage> {
             viewModel.saldoDisponivel >= 0
                 ? '✅ Valor disponível após contas futuras'
                 : '❌ Atenção: você tem mais contas do que saldo disponível',
-            style: TextStyle(
-              color: Colors.blueGrey.shade600,
-              fontSize: 10,
-            ),
+            style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 10),
           ),
 
           const Divider(height: 14, thickness: 1),
 
-          // ==========================================
-          // CONTAS A PAGAR
-          // ==========================================
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.receipt_long,
-                size: 18,
-                color: Colors.orange,
-              ),
+              const Icon(Icons.receipt_long, size: 18, color: Colors.orange),
               const SizedBox(width: 6),
               Expanded(
                 child: Column(
@@ -732,23 +706,17 @@ class _DashboardPageState extends State<DashboardPage> {
 
     return InkWell(
       borderRadius: BorderRadius.circular(20),
-      onTap: () {
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const CreditCardsPage()));
-      },
+      onTap: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const CreditCardsPage())),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
+          gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              const Color(0xFF1A237E),
-              const Color(0xFF0D47A1),
-              const Color(0xFF1565C0),
-            ],
+            colors: [Color(0xFF1A237E), Color(0xFF0D47A1), Color(0xFF1565C0)],
           ),
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
@@ -920,23 +888,17 @@ class _DashboardPageState extends State<DashboardPage> {
 
     return InkWell(
       borderRadius: BorderRadius.circular(20),
-      onTap: () {
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const FoodCardsPage()));
-      },
+      onTap: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const FoodCardsPage())),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
+          gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              const Color(0xFF1B5E20),
-              const Color(0xFF2E7D32),
-              const Color(0xFF388E3C),
-            ],
+            colors: [Color(0xFF1B5E20), Color(0xFF2E7D32), Color(0xFF388E3C)],
           ),
           borderRadius: BorderRadius.circular(20),
           boxShadow: [

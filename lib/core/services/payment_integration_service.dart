@@ -57,6 +57,81 @@ class PaymentIntegrationService {
     }
   }
 
+  /// Reverte os efeitos de uma transação que será excluída
+  Future<void> reverterAoExcluirTransacao({
+    required TransacaoModel transacao,
+    DatabaseExecutor? executor,
+  }) async {
+    print('🔄 reverterAoExcluirTransacao() chamado');
+    print('📊 Transação: ${transacao.descricao}');
+    print('📊 Tipo: ${transacao.tipo}');
+    print('📊 FoodCardId: ${transacao.foodCardId}');
+    print('📊 Forma pagamento: ${transacao.formaPagamento}');
+    print('📊 Executor: ${executor != null ? "fornecido" : "null"}');
+    
+    if (transacao.tipo != 'Despesa') {
+      print('ℹ️ Não é despesa, ignorando');
+      return;
+    }
+
+    final tipo = pagamentoTipoFromDb(transacao.formaPagamento);
+    print('📊 Tipo de pagamento: $tipo');
+    
+    switch (tipo) {
+      case PagamentoTipo.credito:
+        print('ℹ️ Crédito - reversão ainda não implementada');
+        final cardId = transacao.cartaoCreditoId;
+        if (cardId == null) return;
+        break;
+        
+      case PagamentoTipo.cartaoAlimentacao:
+        final foodCardId = transacao.foodCardId;
+        if (foodCardId == null) {
+          print('⚠️ FoodCardId é null, ignorando');
+          return;
+        }
+        
+        print('🍽️ Devolvendo saldo ao cartão alimentação ID: $foodCardId');
+        print('💰 Valor a devolver: R\$ ${transacao.valor}');
+        
+        try {
+          await _foodCardService.adicionarSaldo(
+            foodCardId: foodCardId,
+            valor: transacao.valor,
+            executor: executor,
+          );
+          print('✅ Saldo devolvido com sucesso!');
+        } catch (e) {
+          print('❌ Erro ao devolver saldo: $e');
+          rethrow;
+        }
+        break;
+        
+      default:
+        print('ℹ️ Tipo de pagamento sem reversão: $tipo');
+        break;
+    }
+  }
+
+  /// Reverte os efeitos de uma transação antiga e aplica os da nova (edição)
+  Future<void> reverterEAplicarAoEditarTransacao({
+    required TransacaoModel transacaoAntiga,
+    required TransacaoModel transacaoNova,
+    DatabaseExecutor? executor,
+  }) async {
+    // Primeiro, reverte a transação antiga
+    await reverterAoExcluirTransacao(
+      transacao: transacaoAntiga,
+      executor: executor,
+    );
+    
+    // Depois, aplica a nova transação
+    await aplicarAoCriarTransacao(
+      transacao: transacaoNova,
+      executor: executor,
+    );
+  }
+
   Future<void> processarRecargasVale() {
     return _foodCardService.processarRecargasRecorrentes();
   }

@@ -1,6 +1,7 @@
 import 'package:finances_pro/core/database/database_helper.dart';
 import 'package:finances_pro/core/services/credit_card_service.dart';
 import 'package:finances_pro/core/services/food_card_service.dart';
+import 'package:finances_pro/models/credit_card_invoice_model.dart';
 import 'package:finances_pro/models/credit_card_model.dart';
 import 'package:finances_pro/models/food_card_model.dart';
 import 'package:finances_pro/repositories/credit_card_invoice_repository.dart';
@@ -161,7 +162,7 @@ void main() {
     expect(invoices.length, 5);
   });
 
-  test('pagamento da fatura libera limite correspondente', () async {
+  test('pagamento total da fatura libera limite correspondente', () async {
     final cardId = await cardRepository.inserir(
       CreditCardModel(
         nome: 'Santander',
@@ -196,8 +197,163 @@ void main() {
     final paidInvoice = await invoiceRepository.buscarPorId(invoice.id!);
     final card = await cardRepository.buscarPorId(cardId);
 
-    expect(paidInvoice!.status.name, 'paga');
+    expect(paidInvoice!.status, CreditCardInvoiceStatus.paga);
+    expect(paidInvoice.valorPago, 800);
     expect(card!.limiteUtilizado, 0);
+  });
+
+  test('pagamento parcial mantem saldo devedor', () async {
+    final cardId = await cardRepository.inserir(
+      CreditCardModel(
+        nome: 'Itau',
+        banco: 'Itau',
+        bandeira: 'Visa',
+        cor: '#FF6600',
+        limiteTotal: 5000,
+        limiteUtilizado: 0,
+        diaFechamento: 5,
+        diaVencimento: 15,
+        dataCriacao: DateTime.now().toIso8601String(),
+      ),
+    );
+
+    await creditService.registrarCompra(
+      cartaoId: cardId,
+      descricao: 'Compra',
+      dataCompra: DateTime(2026, 7, 6),
+      valorTotal: 1000,
+      quantidadeParcelas: 1,
+    );
+
+    final invoice = await invoiceRepository.proximaFatura();
+    expect(invoice, isNotNull);
+
+    await creditService.pagarFatura(
+      invoiceId: invoice!.id!,
+      contaOrigem: 'pix',
+      dataPagamento: DateTime(2026, 7, 10),
+      valor: 400,
+    );
+
+    final atualizada = await invoiceRepository.buscarPorId(invoice.id!);
+    final card = await cardRepository.buscarPorId(cardId);
+
+    expect(atualizada!.status, CreditCardInvoiceStatus.parcialmentePaga);
+    expect(atualizada.valorPago, 400);
+    expect(atualizada.saldoDevedor, 600);
+    expect(card!.limiteUtilizado, 600);
+  });
+
+  test('fatura vencida rola saldo para o proximo mes', () async {
+    final cardId = await cardRepository.inserir(
+      CreditCardModel(
+        nome: 'Bradesco',
+        banco: 'Bradesco',
+        bandeira: 'Visa',
+        cor: '#AA0000',
+        limiteTotal: 5000,
+        limiteUtilizado: 0,
+        diaFechamento: 5,
+        diaVencimento: 10,
+        dataCriacao: DateTime.now().toIso8601String(),
+      ),
+    );
+
+    await creditService.registrarCompra(
+      cartaoId: cardId,
+      descricao: 'Compra',
+      dataCompra: DateTime(2026, 5, 6),
+      valorTotal: 900,
+      quantidadeParcelas: 1,
+    );
+
+    final invoice = await invoiceRepository.proximaFatura();
+    expect(invoice, isNotNull);
+
+    final processadas = await creditService.processarFaturasVencidas(
+      referencia: DateTime(2026, 7, 12),
+    );
+
+    expect(processadas, 1);
+
+    final atualizada = await invoiceRepository.buscarPorId(invoice!.id!);
+    expect(atualizada!.status, CreditCardInvoiceStatus.rolada);
+    expect(atualizada.valorRolado, 900);
+    expect(atualizada.saldoDevedor, 0);
+
+    final proxima = await invoiceRepository.buscarPorCartaoECompetencia(
+      cardId,
+      '2026-06',
+    );
+    expect(proxima, isNotNull);
+    expect(proxima!.valorTotal, 900);
+  });
+
+  test('parcelamento do saldo distribui valor com juros', () async {
+    final cardId = await cardRepository.inserir(
+      CreditCardModel(
+        nome: 'PicPay',
+        banco: 'PicPay',
+        bandeira: 'Master',
+        cor: '#00AA55',
+        limiteTotal: 5000,
+        limiteUtilizado: 0,
+        diaFechamento: 3,
+        diaVencimento: 13,
+        dataCriacao: DateTime.now().toIso8601String(),
+      ),
+    );
+
+    await creditService.registrarCompra(
+      cartaoId: cardId,
+      descricao: 'Compra',
+      dataCompra: DateTime(2026, 7, 6),
+      valorTotal: 600,
+      quantidadeParcelas: 1,
+    );
+
+    final invoice = await invoiceRepository.proximaFatura();
+    expect(invoice, isNotNull);
+
+    await creditService.parcelarSaldoDevedor(
+      invoiceId: invoice!.id!,
+      quantidadeParcelas: 3,
+      taxaJurosMensal: 2,
+    );
+
+    final atualizada = await invoiceRepository.buscarPorId(invoice.id!);
+    expect(atualizada!.status, CreditCardInvoiceStatus.parcelada);
+    expect(atualizada.saldoDevedor, 0);
+
+    final faturas = await invoiceRepository.listarFaturas();
+    expect(faturas.length, greaterThan(1));
+  });
+
+  test('criacao manual de fatura', () async {
+    final cardId = await cardRepository.inserir(
+      CreditCardModel(
+        nome: 'Manual',
+        banco: 'Banco',
+        bandeira: 'Visa',
+        cor: '#111111',
+        limiteTotal: 3000,
+        limiteUtilizado: 0,
+        diaFechamento: 8,
+        diaVencimento: 18,
+        dataCriacao: DateTime.now().toIso8601String(),
+      ),
+    );
+
+    final fatura = await creditService.criarFaturaManual(
+      cartaoId: cardId,
+      competencia: '2026-08',
+      vencimento: DateTime(2026, 8, 18),
+      valorInicial: 150,
+    );
+
+    expect(fatura.competencia, '2026-08');
+    expect(fatura.valorTotal, 150);
+    expect(fatura.vencimento, '2026-08-18');
   });
 
   test('recarga automatica do vale alimentacao', () async {

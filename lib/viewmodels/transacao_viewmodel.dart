@@ -16,7 +16,7 @@ class TransacaoViewModel extends ChangeNotifier {
     PaymentIntegrationService? paymentIntegrationService,
     this.onDashboardUpdate,
   }) : _paymentIntegrationService =
-          paymentIntegrationService ?? PaymentIntegrationService();
+           paymentIntegrationService ?? PaymentIntegrationService();
 
   final List<TransacaoModel> _transacoes = [];
   List<TransacaoModel> _transacoesFiltradas = [];
@@ -53,30 +53,165 @@ class TransacaoViewModel extends ChangeNotifier {
   }
 
   Future<void> adicionarTransacao(TransacaoModel transacao) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.transaction((txn) async {
-      await _repository.inserirTransacaoComExecutor(txn, transacao);
-      await _paymentIntegrationService.aplicarAoCriarTransacao(
-        transacao: transacao,
-        executor: txn,
-      );
-    });
+    print('📝 adicionarTransacao() chamado');
 
-    await carregarTransacoes();
-    onDashboardUpdate?.call();
+    try {
+      final db = await DatabaseHelper.instance.database;
+      await db.transaction((txn) async {
+        await _repository.inserirTransacaoComExecutor(txn, transacao);
+        await _paymentIntegrationService.aplicarAoCriarTransacao(
+          transacao: transacao,
+          executor: txn,
+        );
+      });
+
+      await carregarTransacoes();
+      onDashboardUpdate?.call();
+      print('✅ Transação adicionada com sucesso!');
+    } catch (e) {
+      print('❌ ERRO ao adicionar transação: $e');
+      rethrow;
+    }
   }
 
   Future<void> atualizarTransacao(TransacaoModel transacao) async {
-    await _repository.atualizarTransacao(transacao);
-    await carregarTransacoes();
-    onDashboardUpdate?.call();
+    print('✏️ atualizarTransacao() chamado - ID: ${transacao.id}');
+
+    try {
+      final transacaoAntiga = await _repository.buscarPorId(transacao.id!);
+      if (transacaoAntiga == null) {
+        await _repository.atualizarTransacaoComExecutor(
+          await DatabaseHelper.instance.database,
+          transacao,
+        );
+        await carregarTransacoes();
+        onDashboardUpdate?.call();
+        return;
+      }
+
+      print(
+        '📊 Transação antiga: ${transacaoAntiga.descricao} - R\$ ${transacaoAntiga.valor}',
+      );
+      print('📊 FoodCardId antigo: ${transacaoAntiga.foodCardId}');
+      print('📊 FoodCardId novo: ${transacao.foodCardId}');
+      print('📊 CartaoCreditoId antigo: ${transacaoAntiga.cartaoCreditoId}');
+      print('📊 CartaoCreditoId novo: ${transacao.cartaoCreditoId}');
+
+      final precisaReverter =
+          transacaoAntiga.foodCardId != null ||
+          transacaoAntiga.cartaoCreditoId != null;
+
+      final precisaAplicar =
+          transacao.foodCardId != null || transacao.cartaoCreditoId != null;
+
+      // Caso simples: sem efeitos financeiros
+      if (!precisaReverter && !precisaAplicar) {
+        print('ℹ️ Não precisa reverter nem aplicar, atualizando diretamente...');
+        await _repository.atualizarTransacaoComExecutor(
+          await DatabaseHelper.instance.database,
+          transacao,
+        );
+        await carregarTransacoes();
+        onDashboardUpdate?.call();
+        print('✅ Transação atualizada com sucesso!');
+        return;
+      }
+
+      // Caso com efeitos financeiros → usa transação
+      print('🔄 Processando edição com efeitos financeiros...');
+      final db = await DatabaseHelper.instance.database;
+
+      await db.transaction((txn) async {
+        // Reverte os efeitos antigos (se houver)
+        if (precisaReverter) {
+          print('🔄 Revertendo efeitos antigos...');
+          await _paymentIntegrationService.reverterAoExcluirTransacao(
+            transacao: transacaoAntiga,
+            executor: txn,
+          );
+        }
+
+        // Atualiza a transação usando o executor da transação
+        await _repository.atualizarTransacaoComExecutor(txn, transacao);
+
+        // Aplica os novos efeitos (se houver)
+        if (precisaAplicar) {
+          print('🔄 Aplicando novos efeitos...');
+          await _paymentIntegrationService.aplicarAoCriarTransacao(
+            transacao: transacao,
+            executor: txn,
+          );
+        }
+      });
+
+      await carregarTransacoes();
+      onDashboardUpdate?.call();
+      print('✅ Transação atualizada com sucesso!');
+    } catch (e) {
+      print('❌ ERRO ao atualizar transação: $e');
+      rethrow;
+    }
   }
 
   Future<void> excluirTransacao(int id) async {
-    await _repository.excluirTransacao(id);
-    await carregarTransacoes();
-    onDashboardUpdate?.call();
+    print('🗑️ excluirTransacao() chamado - ID: $id');
+
+    try {
+      final transacao = await _repository.buscarPorId(id);
+      if (transacao == null) {
+        print('❌ Transação não encontrada!');
+        return;
+      }
+
+      print(
+        '📊 Transação encontrada: ${transacao.descricao} - R\$ ${transacao.valor}',
+      );
+      print('📊 FoodCardId: ${transacao.foodCardId}');
+      print('📊 CartaoCreditoId: ${transacao.cartaoCreditoId}');
+
+      final precisaReverter =
+          transacao.foodCardId != null || transacao.cartaoCreditoId != null;
+
+      // Caso simples: sem reversão
+      if (!precisaReverter) {
+        print('ℹ️ Excluindo diretamente (sem transação)...');
+        await _repository.excluirTransacaoComExecutor(
+          await DatabaseHelper.instance.database,
+          id,
+        );
+        await carregarTransacoes();
+        onDashboardUpdate?.call();
+        print('✅ Transação excluída com sucesso!');
+        return;
+      }
+
+      // Caso com reversão → usa transação
+      print('🔄 Excluindo com reversão de efeitos financeiros...');
+      final db = await DatabaseHelper.instance.database;
+
+      await db.transaction((txn) async {
+        print('🔄 Revertendo efeitos...');
+        await _paymentIntegrationService.reverterAoExcluirTransacao(
+          transacao: transacao,
+          executor: txn,
+        );
+        print('✅ Efeitos revertidos!');
+
+        print('🗑️ Excluindo transação...');
+        await _repository.excluirTransacaoComExecutor(txn, id);
+        print('✅ Transação excluída!');
+      });
+
+      await carregarTransacoes();
+      onDashboardUpdate?.call();
+      print('✅ Transação excluída com sucesso!');
+    } catch (e) {
+      print('❌ ERRO ao excluir transação: $e');
+      rethrow;
+    }
   }
+
+  // ==================== Filtros ====================
 
   void atualizarPesquisa(String valor) {
     _pesquisa = valor.trim();
@@ -119,11 +254,13 @@ class TransacaoViewModel extends ChangeNotifier {
         return false;
       }
 
-      if (_categoriaFiltro != null && transacao.categoriaId != _categoriaFiltro) {
+      if (_categoriaFiltro != null &&
+          transacao.categoriaId != _categoriaFiltro) {
         return false;
       }
 
-      if (query.isNotEmpty && !transacao.descricao.toLowerCase().contains(query)) {
+      if (query.isNotEmpty &&
+          !transacao.descricao.toLowerCase().contains(query)) {
         return false;
       }
 
@@ -136,15 +273,11 @@ class TransacaoViewModel extends ChangeNotifier {
   }
 
   bool _matchesPeriodo(TransacaoModel transacao) {
-    if (_periodoFiltro == PeriodoFiltro.todos) {
-      return true;
-    }
+    if (_periodoFiltro == PeriodoFiltro.todos) return true;
 
     final now = DateTime.now();
     final dataTransacao = DateTime.tryParse(transacao.data);
-    if (dataTransacao == null) {
-      return false;
-    }
+    if (dataTransacao == null) return false;
 
     DateTime threshold;
     if (_periodoFiltro == PeriodoFiltro.seteDias) {
@@ -155,6 +288,7 @@ class TransacaoViewModel extends ChangeNotifier {
       threshold = now.subtract(const Duration(days: 30));
     }
 
-    return dataTransacao.isAfter(threshold) || dataTransacao.isAtSameMomentAs(threshold);
+    return dataTransacao.isAfter(threshold) ||
+        dataTransacao.isAtSameMomentAs(threshold);
   }
 }

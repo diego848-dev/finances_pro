@@ -26,7 +26,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 11,
+      version: 12,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -152,6 +152,32 @@ class DatabaseHelper {
     if (oldVersion < 11) {
       await _migrarCartaoCreditoEValeAlimentacao(db);
     }
+
+    if (oldVersion < 12) {
+      await _migrarFaturasPagamentoParcial(db);
+    }
+  }
+
+  Future<void> _migrarFaturasPagamentoParcial(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(credit_card_invoices)');
+    final columnNames = columns.map((c) => c['name'] as String).toSet();
+
+    if (!columnNames.contains('valorPago')) {
+      await db.execute(
+        'ALTER TABLE credit_card_invoices ADD COLUMN valorPago REAL NOT NULL DEFAULT 0',
+      );
+    }
+    if (!columnNames.contains('valorRolado')) {
+      await db.execute(
+        'ALTER TABLE credit_card_invoices ADD COLUMN valorRolado REAL NOT NULL DEFAULT 0',
+      );
+    }
+
+    await db.execute('''
+      UPDATE credit_card_invoices
+      SET valorPago = valorTotal
+      WHERE status = 'paga' AND valorPago = 0
+    ''');
   }
 
   Future<void> _migrarCartaoCreditoEValeAlimentacao(Database db) async {
@@ -552,6 +578,8 @@ class DatabaseHelper {
       fechamento TEXT NOT NULL,
       vencimento TEXT NOT NULL,
       valorTotal REAL NOT NULL DEFAULT 0,
+      valorPago REAL NOT NULL DEFAULT 0,
+      valorRolado REAL NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'aberta',
       dataPagamento TEXT,
       contaOrigemPagamento TEXT,
