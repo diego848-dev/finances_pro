@@ -2,7 +2,6 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../models/credit_card_installment_model.dart';
 import '../../models/credit_card_invoice_model.dart';
-import '../../models/credit_card_model.dart';
 import '../../repositories/credit_card_invoice_repository.dart';
 import '../../repositories/credit_card_repository.dart';
 
