@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../../repositories/categoria_repository.dart';
@@ -8,6 +10,19 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static Database? _database;
+  // Stream controller to notify listeners when database changes occur.
+  // Call `DatabaseHelper.instance.notifyChange()` after performing writes
+  // (in repositories) to trigger reanalysis in AI.
+  final StreamController<void> _changeController =
+      StreamController<void>.broadcast();
+
+  Stream<void> get onChange => _changeController.stream;
+
+  void notifyChange() {
+    if (!_changeController.isClosed) {
+      _changeController.add(null);
+    }
+  }
 
   Future<Database> get database async {
     if (_database != null) {
@@ -26,7 +41,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 12,
+      version: 15,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -34,20 +49,16 @@ class DatabaseHelper {
 
   Future<void> _onCreate(Database db, int version) async {
     await db.execute(_createCategorias);
-
     await db.execute(_createTransacoes);
-
     await db.execute(_createRecorrencias);
-
     await db.execute(_createParcelamentos);
-
     await db.execute(_createCreditCards);
-
     await db.execute(_createCreditCardInvoices);
-
     await db.execute(_createCreditCardInstallments);
-
     await db.execute(_createFoodCards);
+    await db.execute(_createComunicacoes);
+    await db.execute(_createComunicacaoItens);
+    await db.execute(_createPendingLaunches);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -156,10 +167,69 @@ class DatabaseHelper {
     if (oldVersion < 12) {
       await _migrarFaturasPagamentoParcial(db);
     }
+
+    if (oldVersion < 13) {
+      await _criarTabelasComunicacao(db);
+    }
+
+    if (oldVersion < 14) {
+      await _criarTabelaLancamentosPendentes(db);
+    }
+
+    if (oldVersion < 15) {
+      await _migrarPendenciasComAdiamento(db);
+    }
+  }
+
+  Future<void> _migrarPendenciasComAdiamento(Database db) async {
+    final tabelas = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='pending_launches'",
+    );
+
+    if (tabelas.isEmpty) {
+      await db.execute(_createPendingLaunches);
+      return;
+    }
+
+    final columns = await db.rawQuery('PRAGMA table_info(pending_launches)');
+    final columnNames = columns.map((c) => c['name'] as String).toSet();
+
+    if (!columnNames.contains('deferredAt')) {
+      await db.execute(
+        'ALTER TABLE pending_launches ADD COLUMN deferredAt TEXT',
+      );
+    }
+
+    if (!columnNames.contains('remindAt')) {
+      await db.execute('ALTER TABLE pending_launches ADD COLUMN remindAt TEXT');
+    }
+  }
+
+  Future<void> _criarTabelasComunicacao(Database db) async {
+    final tabelas = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='comunicacoes'",
+    );
+
+    if (tabelas.isEmpty) {
+      await db.execute(_createComunicacoes);
+      await db.execute(_createComunicacaoItens);
+    }
+  }
+
+  Future<void> _criarTabelaLancamentosPendentes(Database db) async {
+    final tabelas = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='pending_launches'",
+    );
+
+    if (tabelas.isEmpty) {
+      await db.execute(_createPendingLaunches);
+    }
   }
 
   Future<void> _migrarFaturasPagamentoParcial(Database db) async {
-    final columns = await db.rawQuery('PRAGMA table_info(credit_card_invoices)');
+    final columns = await db.rawQuery(
+      'PRAGMA table_info(credit_card_invoices)',
+    );
     final columnNames = columns.map((c) => c['name'] as String).toSet();
 
     if (!columnNames.contains('valorPago')) {
@@ -181,13 +251,17 @@ class DatabaseHelper {
   }
 
   Future<void> _migrarCartaoCreditoEValeAlimentacao(Database db) async {
-    final transacoesColumns = await db.rawQuery('PRAGMA table_info(transacoes)');
+    final transacoesColumns = await db.rawQuery(
+      'PRAGMA table_info(transacoes)',
+    );
     final transacoesColumnNames = transacoesColumns
         .map((c) => c['name'] as String)
         .toSet();
 
     if (!transacoesColumnNames.contains('cartaoCreditoId')) {
-      await db.execute('ALTER TABLE transacoes ADD COLUMN cartaoCreditoId INTEGER');
+      await db.execute(
+        'ALTER TABLE transacoes ADD COLUMN cartaoCreditoId INTEGER',
+      );
     }
     if (!transacoesColumnNames.contains('foodCardId')) {
       await db.execute('ALTER TABLE transacoes ADD COLUMN foodCardId INTEGER');
@@ -198,25 +272,35 @@ class DatabaseHelper {
       );
     }
 
-    final recorrenciasColumns = await db.rawQuery('PRAGMA table_info(recorrencias)');
+    final recorrenciasColumns = await db.rawQuery(
+      'PRAGMA table_info(recorrencias)',
+    );
     final recorrenciasColumnNames = recorrenciasColumns
         .map((c) => c['name'] as String)
         .toSet();
 
     if (!recorrenciasColumnNames.contains('cartaoCreditoId')) {
-      await db.execute('ALTER TABLE recorrencias ADD COLUMN cartaoCreditoId INTEGER');
+      await db.execute(
+        'ALTER TABLE recorrencias ADD COLUMN cartaoCreditoId INTEGER',
+      );
     }
     if (!recorrenciasColumnNames.contains('foodCardId')) {
-      await db.execute('ALTER TABLE recorrencias ADD COLUMN foodCardId INTEGER');
+      await db.execute(
+        'ALTER TABLE recorrencias ADD COLUMN foodCardId INTEGER',
+      );
     }
 
-    final parcelamentosColumns = await db.rawQuery('PRAGMA table_info(parcelamentos)');
+    final parcelamentosColumns = await db.rawQuery(
+      'PRAGMA table_info(parcelamentos)',
+    );
     final parcelamentosColumnNames = parcelamentosColumns
         .map((c) => c['name'] as String)
         .toSet();
 
     if (!parcelamentosColumnNames.contains('cartaoCreditoId')) {
-      await db.execute('ALTER TABLE parcelamentos ADD COLUMN cartaoCreditoId INTEGER');
+      await db.execute(
+        'ALTER TABLE parcelamentos ADD COLUMN cartaoCreditoId INTEGER',
+      );
     }
 
     final creditCardTables = await db.rawQuery(
@@ -249,7 +333,9 @@ class DatabaseHelper {
   }
 
   Future<void> _migrarFormaPagamento(Database db) async {
-    final transacoesColumns = await db.rawQuery('PRAGMA table_info(transacoes)');
+    final transacoesColumns = await db.rawQuery(
+      'PRAGMA table_info(transacoes)',
+    );
     final transacoesColumnNames = transacoesColumns
         .map((c) => c['name'] as String)
         .toSet();
@@ -264,7 +350,9 @@ class DatabaseHelper {
       "SELECT name FROM sqlite_master WHERE type='table' AND name='recorrencias'",
     );
     if (recorrenciasTables.isNotEmpty) {
-      final recorrenciasColumns = await db.rawQuery('PRAGMA table_info(recorrencias)');
+      final recorrenciasColumns = await db.rawQuery(
+        'PRAGMA table_info(recorrencias)',
+      );
       final recorrenciasColumnNames = recorrenciasColumns
           .map((c) => c['name'] as String)
           .toSet();
@@ -322,7 +410,8 @@ class DatabaseHelper {
         referencia: referencia,
       );
 
-      final dataPrimeiraExecucaoAtual = (row['dataPrimeiraExecucao'] as String?) ?? '';
+      final dataPrimeiraExecucaoAtual =
+          (row['dataPrimeiraExecucao'] as String?) ?? '';
       final proximaExecucaoAtual = (row['proximaExecucao'] as String?) ?? '';
 
       await db.update(
@@ -403,7 +492,8 @@ class DatabaseHelper {
       final parcelaAtualLegada = (row['parcelaAtual'] as int?) ?? 1;
       final parcelaAtual = parcelaAtualLegada > 0 ? parcelaAtualLegada - 1 : 0;
       final proximaParcela = _adicionarMeses(primeiraParcela, parcelaAtual);
-      final dataPrimeiraParcelaAtual = (row['dataPrimeiraParcela'] as String?) ?? '';
+      final dataPrimeiraParcelaAtual =
+          (row['dataPrimeiraParcela'] as String?) ?? '';
       final proximaParcelaAtual = (row['proximaParcela'] as String?) ?? '';
 
       await db.update(
@@ -429,7 +519,9 @@ class DatabaseHelper {
     final base = DateTime(referencia.year, referencia.month, referencia.day);
     final diaNormalizado = dia < 1 ? 1 : (dia > 31 ? 31 : dia);
     final ultimoDiaMes = DateTime(base.year, base.month + 1, 0).day;
-    final diaEfetivo = diaNormalizado > ultimoDiaMes ? ultimoDiaMes : diaNormalizado;
+    final diaEfetivo = diaNormalizado > ultimoDiaMes
+        ? ultimoDiaMes
+        : diaNormalizado;
     final candidato = DateTime(base.year, base.month, diaEfetivo);
 
     if (!candidato.isBefore(base)) {
@@ -437,8 +529,14 @@ class DatabaseHelper {
     }
 
     final proximoMes = DateTime(base.year, base.month + 1, 1);
-    final ultimoDiaProximoMes = DateTime(proximoMes.year, proximoMes.month + 1, 0).day;
-    final proximoDia = diaNormalizado > ultimoDiaProximoMes ? ultimoDiaProximoMes : diaNormalizado;
+    final ultimoDiaProximoMes = DateTime(
+      proximoMes.year,
+      proximoMes.month + 1,
+      0,
+    ).day;
+    final proximoDia = diaNormalizado > ultimoDiaProximoMes
+        ? ultimoDiaProximoMes
+        : diaNormalizado;
 
     return DateTime(proximoMes.year, proximoMes.month, proximoDia);
   }
@@ -474,7 +572,6 @@ class DatabaseHelper {
       await categoriaRepository.inserirCategoriasPadrao();
     }
 
-    // Sempre verifica e insere categorias de receita se faltarem
     await categoriaRepository.verificarEInserirCategoriasReceita();
   }
 
@@ -507,7 +604,6 @@ class DatabaseHelper {
       FOREIGN KEY (categoriaId) REFERENCES categorias(id)
     );
   ''';
-
 
   static const String _createRecorrencias = '''
     CREATE TABLE recorrencias (
@@ -617,6 +713,50 @@ class DatabaseHelper {
       ativo INTEGER NOT NULL DEFAULT 1,
       dataCriacao TEXT NOT NULL,
       ultimaRecargaCompetencia TEXT
+    );
+  ''';
+
+  static const String _createComunicacoes = '''
+    CREATE TABLE IF NOT EXISTS comunicacoes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      data TEXT NOT NULL,
+      visualizada INTEGER DEFAULT 0,
+      confirmada INTEGER DEFAULT 0,
+      lembrarDepois TEXT
+    );
+  ''';
+
+  static const String _createComunicacaoItens = '''
+    CREATE TABLE IF NOT EXISTS comunicacao_itens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      comunicacaoId INTEGER NOT NULL,
+      tipo TEXT NOT NULL,
+      nome TEXT NOT NULL,
+      detalhe TEXT,
+      FOREIGN KEY (comunicacaoId) REFERENCES comunicacoes(id) ON DELETE CASCADE
+    );
+  ''';
+
+  static const String _createPendingLaunches = '''
+    CREATE TABLE IF NOT EXISTS pending_launches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sourceType TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      sourceId INTEGER NOT NULL,
+      description TEXT NOT NULL,
+      amount REAL NOT NULL,
+      transactionDate TEXT NOT NULL,
+      categoryId INTEGER NOT NULL,
+      transactionType TEXT NOT NULL,
+      paymentMethod TEXT NOT NULL DEFAULT 'pix',
+      creditCardId INTEGER,
+      foodCardId INTEGER,
+      installmentNumber INTEGER,
+      installmentTotal INTEGER,
+      createdAt TEXT NOT NULL,
+      deferredAt TEXT,
+      remindAt TEXT,
+      UNIQUE(sourceType, sourceId, transactionDate, installmentNumber)
     );
   ''';
 }

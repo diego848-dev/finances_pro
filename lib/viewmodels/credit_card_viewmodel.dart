@@ -26,9 +26,9 @@ class CreditCardViewModel extends ChangeNotifier {
     CreditCardService? service,
     this.onDashboardUpdate,
     this.onTransacoesUpdate,
-  })  : _repository = repository ?? CreditCardRepository(),
-        _invoiceRepository = invoiceRepository ?? CreditCardInvoiceRepository(),
-        _service = service ?? CreditCardService();
+  }) : _repository = repository ?? CreditCardRepository(),
+       _invoiceRepository = invoiceRepository ?? CreditCardInvoiceRepository(),
+       _service = service ?? CreditCardService();
 
   List<CreditCardModel> _cards = [];
   List<CreditCardModel> get cards => _cards;
@@ -92,40 +92,79 @@ class CreditCardViewModel extends ChangeNotifier {
     double? valor,
     DateTime? dataPagamento,
   }) async {
+    print('💳 [ViewModel] pagarFatura() chamado - invoiceId: $invoiceId');
+
     final invoice = _invoices.where((f) => f.id == invoiceId).isNotEmpty
         ? _invoices.firstWhere((f) => f.id == invoiceId)
         : await _invoiceRepository.buscarPorId(invoiceId);
 
-    if (invoice == null) return;
-
-    final valorPagamento = valor ?? invoice.saldoDevedor;
-    if (valorPagamento <= 0) return;
-
-    await _service.pagarFatura(
-      invoiceId: invoiceId,
-      contaOrigem: contaOrigem,
-      dataPagamento: dataPagamento ?? DateTime.now(),
-      valor: valorPagamento,
-    );
-
-    final categoria = await _buscarCategoriaDespesaPadrao();
-    if (categoria != null) {
-      await _transacaoRepository.inserirTransacao(
-        TransacaoModel(
-          descricao: valorPagamento >= invoice.saldoDevedor - 0.009
-              ? 'Pagamento fatura ${invoice.competencia}'
-              : 'Pagamento parcial fatura ${invoice.competencia}',
-          valor: valorPagamento,
-          data: (dataPagamento ?? DateTime.now()).toIso8601String().split('T').first,
-          categoriaId: categoria.id!,
-          tipo: 'Despesa',
-          formaPagamento: contaOrigem,
-          origem: 'fatura',
-        ),
-      );
+    if (invoice == null) {
+      print('❌ [ViewModel] Fatura não encontrada!');
+      throw StateError('Fatura não encontrada.');
     }
 
+    final valorPagamento = valor ?? invoice.saldoDevedor;
+    print(
+      '💰 [ViewModel] Valor a pagar: R\$ ${valorPagamento.toStringAsFixed(2)}',
+    );
+    print(
+      '📊 [ViewModel] Saldo devedor atual: R\$ ${invoice.saldoDevedor.toStringAsFixed(2)}',
+    );
+
+    if (valorPagamento <= 0) {
+      print('❌ [ViewModel] Valor inválido para pagamento!');
+      throw StateError('Valor do pagamento deve ser positivo.');
+    }
+
+    try {
+      print('🔄 [ViewModel] Registrando pagamento no serviço...');
+      await _service.pagarFatura(
+        invoiceId: invoiceId,
+        contaOrigem: contaOrigem,
+        dataPagamento: dataPagamento ?? DateTime.now(),
+        valor: valorPagamento,
+      );
+      print('✅ [ViewModel] Pagamento registrado no serviço!');
+    } catch (e) {
+      print('❌ [ViewModel] Erro ao registrar pagamento: $e');
+      rethrow;
+    }
+
+    try {
+      print('📝 [ViewModel] Criando transação de pagamento...');
+      final categoria = await _buscarCategoriaDespesaPadrao();
+      if (categoria != null) {
+        await _transacaoRepository.inserirTransacao(
+          TransacaoModel(
+            descricao: valorPagamento >= invoice.saldoDevedor - 0.009
+                ? 'Pagamento fatura ${invoice.competencia}'
+                : 'Pagamento parcial fatura ${invoice.competencia}',
+            valor: valorPagamento,
+            data: (dataPagamento ?? DateTime.now())
+                .toIso8601String()
+                .split('T')
+                .first,
+            categoriaId: categoria.id!,
+            tipo: 'Despesa',
+            formaPagamento: contaOrigem,
+            origem: 'fatura',
+          ),
+        );
+        print('✅ [ViewModel] Transação de pagamento criada!');
+      } else {
+        print(
+          '⚠️ [ViewModel] Categoria padrão não encontrada, sem transação criada',
+        );
+      }
+    } catch (e) {
+      print('⚠️ [ViewModel] Erro ao criar transação: $e');
+      // Não falha aqui, pois o pagamento já foi registrado
+    }
+
+    print('🔄 [ViewModel] Recarregando dados...');
     await carregarDados();
+    print('✅ [ViewModel] Dados recarregados!');
+
     onDashboardUpdate?.call();
     onTransacoesUpdate?.call();
   }
@@ -154,7 +193,9 @@ class CreditCardViewModel extends ChangeNotifier {
     final categorias = await _categoriaRepository.listar();
     final despesas = categorias.where((c) => c.tipo == 'Despesa').toList();
     if (despesas.isEmpty) return null;
-    final outros = despesas.where((c) => c.nome.toLowerCase() == 'outros').toList();
+    final outros = despesas
+        .where((c) => c.nome.toLowerCase() == 'outros')
+        .toList();
     if (outros.isNotEmpty) return outros.first;
     return despesas.first;
   }

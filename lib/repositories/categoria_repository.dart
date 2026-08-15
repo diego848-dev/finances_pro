@@ -10,12 +10,13 @@ class CategoriaRepository {
   /// Inserir categoria
   Future<int> inserir(CategoriaModel categoria) async {
     final Database db = await _databaseHelper.database;
-
-    return await db.insert(
+    final id = await db.insert(
       'categorias',
       categoria.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    DatabaseHelper.instance.notifyChange();
+    return id;
   }
 
   /// Listar todas as categorias
@@ -28,8 +29,10 @@ class CategoriaRepository {
     );
 
     final result = maps.map((map) => CategoriaModel.fromMap(map)).toList();
-    
-    debugPrint('[DEBUG Repository] Categorias listadas do banco: ${result.length}');
+
+    debugPrint(
+      '[DEBUG Repository] Categorias listadas do banco: ${result.length}',
+    );
     for (var cat in result) {
       debugPrint('  [DB] ${cat.nome} - tipo: ${cat.tipo}');
     }
@@ -55,20 +58,26 @@ class CategoriaRepository {
   /// Atualizar categoria
   Future<int> atualizar(CategoriaModel categoria) async {
     final Database db = await _databaseHelper.database;
-
-    return await db.update(
+    final updated = await db.update(
       'categorias',
       categoria.toMap(),
       where: 'id = ?',
       whereArgs: [categoria.id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return updated;
   }
 
   /// Excluir categoria
   Future<int> excluir(int id) async {
     final Database db = await _databaseHelper.database;
-
-    return await db.delete('categorias', where: 'id = ?', whereArgs: [id]);
+    final removed = await db.delete(
+      'categorias',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    DatabaseHelper.instance.notifyChange();
+    return removed;
   }
 
   /// Verifica se existe alguma categoria cadastrada
@@ -189,7 +198,9 @@ class CategoriaRepository {
       ),
     ];
 
-    debugPrint('[DEBUG Repository] Iniciando inserção de ${categoriasPadrao.length} categorias padrão');
+    debugPrint(
+      '[DEBUG Repository] Iniciando inserção de ${categoriasPadrao.length} categorias padrão',
+    );
     for (var categoria in categoriasPadrao) {
       debugPrint('  [INSERT] ${categoria.nome} (tipo: ${categoria.tipo})');
       await db.insert(
@@ -198,6 +209,7 @@ class CategoriaRepository {
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
     }
+    DatabaseHelper.instance.notifyChange();
   }
 
   /// Verifica se existem categorias de RECEITA. Se não, insere as 4 padrão
@@ -214,7 +226,9 @@ class CategoriaRepository {
 
     // Se não há categorias de Receita, inserir as 4 padrão
     if (count == 0) {
-      debugPrint('[DEBUG Repository] Nenhuma categoria de RECEITA encontrada. Inserindo 4 padrão...');
+      debugPrint(
+        '[DEBUG Repository] Nenhuma categoria de RECEITA encontrada. Inserindo 4 padrão...',
+      );
 
       final categoriasReceita = [
         CategoriaModel(
@@ -256,9 +270,14 @@ class CategoriaRepository {
         );
       }
 
-      debugPrint('[DEBUG Repository] ✓ 4 categorias de RECEITA inseridas com sucesso!');
+      debugPrint(
+        '[DEBUG Repository] ✓ 4 categorias de RECEITA inseridas com sucesso!',
+      );
+      DatabaseHelper.instance.notifyChange();
     } else {
-      debugPrint('[DEBUG Repository] Categorias de RECEITA já existem ($count). Pulando inserção.');
+      debugPrint(
+        '[DEBUG Repository] Categorias de RECEITA já existem ($count). Pulando inserção.',
+      );
     }
   }
 }

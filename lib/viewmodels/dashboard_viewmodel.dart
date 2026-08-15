@@ -3,9 +3,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/services/food_card_service.dart';
 import '../models/credit_card_invoice_model.dart';
+import '../models/recorrencia_model.dart';
 import '../models/transacao_model.dart';
 import '../repositories/credit_card_invoice_repository.dart';
 import '../repositories/credit_card_repository.dart';
+import '../repositories/recorrencia_repository.dart';
 import '../repositories/transacao_repository.dart';
 
 class DashboardViewModel extends ChangeNotifier {
@@ -13,13 +15,28 @@ class DashboardViewModel extends ChangeNotifier {
   static const String _prefShowFoodCard = 'dashboard_show_food_card';
   static const String _prefShowSmartIndicator =
       'dashboard_show_smart_indicator';
+  static const String _prefShowAICard = 'dashboard_show_ai_card';
+  static const String _prefCardOrder = 'dashboard_card_order';
   static const String _prefSalarioMensal = 'dashboard_salario_mensal';
   static const String _prefLastScore = 'dashboard_last_score';
+
+  static const String cardSaldo = 'saldo';
+  static const String cardCredito = 'credito';
+  static const String cardVale = 'vale';
+  static const String cardIA = 'ia';
+
+  static const List<String> _defaultCardOrder = [
+    cardSaldo,
+    cardCredito,
+    cardVale,
+    cardIA,
+  ];
 
   final TransacaoRepository _transacaoRepository = TransacaoRepository();
   final CreditCardRepository _creditCardRepository = CreditCardRepository();
   final CreditCardInvoiceRepository _creditCardInvoiceRepository =
       CreditCardInvoiceRepository();
+  final RecorrenciaRepository _recorrenciaRepository = RecorrenciaRepository();
   final FoodCardService _foodCardService = FoodCardService();
 
   double _saldoAtual = 0.0;
@@ -40,9 +57,16 @@ class DashboardViewModel extends ChangeNotifier {
   bool _showCreditCard = true;
   bool _showFoodCard = true;
   bool _showSmartIndicator = true;
+  bool _showAICard = true;
+  List<String> _dashboardCardOrder = List<String>.from(_defaultCardOrder);
   double _salarioMensal = 0.0;
   bool _isLoading = false;
   bool _isUpdating = false;
+
+  // Indicador: Comprometimento da Receita
+  double _comprometimentoReceitaPercentual = 0.0;
+  double _comprometimentoReceitaReceitas = 0.0;
+  double _comprometimentoReceitaDespesas = 0.0;
 
   // Novas variáveis para Contas a Pagar
   double _contasAPagar = 0.0;
@@ -76,8 +100,22 @@ class DashboardViewModel extends ChangeNotifier {
   bool get showCreditCard => _showCreditCard;
   bool get showFoodCard => _showFoodCard;
   bool get showSmartIndicator => _showSmartIndicator;
+  bool get showAICard => _showAICard;
+  List<String> get dashboardCardOrder => List.unmodifiable(_dashboardCardOrder);
   double get salarioMensal => _salarioMensal;
   bool get isLoading => _isLoading;
+
+  // Getters do Comprometimento da Receita
+  double get comprometimentoReceitaPercentual =>
+      _comprometimentoReceitaPercentual;
+  double get comprometimentoReceitaReceitas => _comprometimentoReceitaReceitas;
+  double get comprometimentoReceitaDespesas => _comprometimentoReceitaDespesas;
+  bool get comprometimentoReceitaSemReceitas =>
+      _comprometimentoReceitaReceitas <= 0;
+  double get comprometimentoReceitaRestante =>
+      _comprometimentoReceitaReceitas - _comprometimentoReceitaDespesas;
+  bool get comprometimentoReceitaDeficit =>
+      _comprometimentoReceitaDespesas > _comprometimentoReceitaReceitas;
 
   // Novos getters
   double get contasAPagar => _contasAPagar;
@@ -100,8 +138,29 @@ class DashboardViewModel extends ChangeNotifier {
     _showCreditCard = prefs.getBool(_prefShowCreditCard) ?? true;
     _showFoodCard = prefs.getBool(_prefShowFoodCard) ?? true;
     _showSmartIndicator = prefs.getBool(_prefShowSmartIndicator) ?? true;
+    _showAICard = prefs.getBool(_prefShowAICard) ?? true;
+    final savedOrder = prefs.getStringList(_prefCardOrder);
+    _dashboardCardOrder = _normalizeCardOrder(savedOrder);
     _salarioMensal = prefs.getDouble(_prefSalarioMensal) ?? 0.0;
     notifyListeners();
+  }
+
+  List<String> _normalizeCardOrder(List<String>? savedOrder) {
+    if (savedOrder == null || savedOrder.isEmpty) {
+      return List<String>.from(_defaultCardOrder);
+    }
+
+    final filtered = savedOrder
+        .where((id) => _defaultCardOrder.contains(id))
+        .toSet()
+        .toList();
+
+    for (final id in _defaultCardOrder) {
+      if (!filtered.contains(id)) {
+        filtered.add(id);
+      }
+    }
+    return filtered;
   }
 
   Future<void> atualizarMostrarCartaoCredito(bool value) async {
@@ -123,6 +182,69 @@ class DashboardViewModel extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_prefShowSmartIndicator, value);
     notifyListeners();
+  }
+
+  Future<void> atualizarMostrarAICard(bool value) async {
+    _showAICard = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefShowAICard, value);
+    notifyListeners();
+  }
+
+  Future<void> moverCardParaCima(String cardId) async {
+    final current = _dashboardCardOrder.indexOf(cardId);
+    if (current <= 0) return;
+
+    final swap = _dashboardCardOrder[current - 1];
+    _dashboardCardOrder[current - 1] = _dashboardCardOrder[current];
+    _dashboardCardOrder[current] = swap;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_prefCardOrder, _dashboardCardOrder);
+    notifyListeners();
+  }
+
+  Future<void> moverCardParaBaixo(String cardId) async {
+    final current = _dashboardCardOrder.indexOf(cardId);
+    if (current < 0 || current >= _dashboardCardOrder.length - 1) return;
+
+    final swap = _dashboardCardOrder[current + 1];
+    _dashboardCardOrder[current + 1] = _dashboardCardOrder[current];
+    _dashboardCardOrder[current] = swap;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_prefCardOrder, _dashboardCardOrder);
+    notifyListeners();
+  }
+
+  String nomeCard(String cardId) {
+    switch (cardId) {
+      case cardSaldo:
+        return 'Saldo';
+      case cardCredito:
+        return 'Cartão de Crédito';
+      case cardVale:
+        return 'Vale Alimentação';
+      case cardIA:
+        return 'Assistente IA';
+      default:
+        return 'Card';
+    }
+  }
+
+  bool cardEstaVisivel(String cardId) {
+    switch (cardId) {
+      case cardSaldo:
+        return true;
+      case cardCredito:
+        return _showCreditCard;
+      case cardVale:
+        return _showFoodCard;
+      case cardIA:
+        return _showAICard;
+      default:
+        return false;
+    }
   }
 
   Future<void> salvarSalarioMensal(double valor) async {
@@ -188,6 +310,90 @@ class DashboardViewModel extends ChangeNotifier {
     }).toList();
   }
 
+  /// Calcula o potencial financeiro do mês atual com receita base em 100%.
+  ///
+  /// O percentual resultante representa quanto da receita ainda está disponível
+  /// após considerar as despesas do mês.
+  ///
+  /// A base de receita considera:
+  /// - receitas efetivas do mês
+  /// - receitas da tabela de recorrências ativas no mês atual
+  Future<void> _calcularComprometimentoReceita(
+    List<TransacaoModel> transacoes,
+  ) async {
+    final hoje = DateTime.now();
+
+    double receitasEfetivasMes = 0.0;
+    double despesasEfetivasMes = 0.0;
+
+    for (final t in transacoes) {
+      if (t.tipo != 'Receita' && t.tipo != 'Despesa') continue;
+      if (t.cartaoCreditoId != null) continue;
+      if (t.foodCardId != null) continue;
+
+      // Receitas recorrentes são contabilizadas pela tabela de recorrências.
+      if (t.tipo == 'Receita' && t.origem == 'recorrencia') continue;
+
+      final data = DateTime.tryParse(t.data);
+      if (data == null) continue;
+      if (data.year != hoje.year || data.month != hoje.month) continue;
+      if (data.isAfter(hoje)) continue;
+
+      final realizado = t.pago || !data.isAfter(hoje);
+      if (!realizado) continue;
+
+      if (t.tipo == 'Receita') {
+        receitasEfetivasMes += t.valor;
+      } else {
+        despesasEfetivasMes += t.valor;
+      }
+    }
+
+    final recorrenciasAtivas = await _recorrenciaRepository.listarAtivas();
+    final receitasRecorrentesMes = _somarReceitasRecorrentesMesAtual(
+      recorrenciasAtivas,
+      hoje,
+    );
+
+    _comprometimentoReceitaReceitas =
+        receitasEfetivasMes + receitasRecorrentesMes;
+    _comprometimentoReceitaDespesas = despesasEfetivasMes;
+
+    if (_comprometimentoReceitaReceitas <= 0) {
+      _comprometimentoReceitaPercentual = 0.0;
+      return;
+    }
+
+    final percentualDespesas =
+        (despesasEfetivasMes / _comprometimentoReceitaReceitas) * 100;
+    _comprometimentoReceitaPercentual = (100 - percentualDespesas).clamp(
+      0.0,
+      100.0,
+    );
+  }
+
+  double _somarReceitasRecorrentesMesAtual(
+    List<RecorrenciaModel> recorrencias,
+    DateTime referencia,
+  ) {
+    final fimDoMes = DateTime(referencia.year, referencia.month + 1, 0);
+    var total = 0.0;
+
+    for (final r in recorrencias) {
+      if (r.tipo != 'Receita') continue;
+      if (r.cartaoCreditoId != null) continue;
+      if (r.foodCardId != null) continue;
+
+      final primeiraExecucao = DateTime.tryParse(r.dataPrimeiraExecucao);
+      if (primeiraExecucao == null) continue;
+      if (primeiraExecucao.isAfter(fimDoMes)) continue;
+
+      total += r.valor;
+    }
+
+    return total;
+  }
+
   /// Verifica e lança automaticamente as contas que venceram
   Future<void> _processarVencimentos() async {
     final hoje = DateTime.now();
@@ -214,14 +420,17 @@ class DashboardViewModel extends ChangeNotifier {
         if (t.foodCardId != null) return false;
         if (t.pago) return false;
         if (t.lancado) return false;
+        if (t.origem == 'recorrencia')
+          return false; // 🆕 CORREÇÃO: Impede duplicidade com recorrências
 
         final data = DateTime.tryParse(t.data);
         if (data == null) return false;
 
         // IGNORA transações MANUAIS com data <= hoje
-        if (t.origem == 'manual' && !data.isAfter(hoje)) {
+        if ((t.origem == 'manual' || t.origem == 'nota_fiscal') &&
+            !data.isAfter(hoje)) {
           print(
-            '⚠️ Ignorando transação manual com data <= hoje: ${t.descricao}',
+            '⚠️ Ignorando transação manual/nota fiscal com data <= hoje: ${t.descricao}',
           );
           return false;
         }
@@ -303,126 +512,85 @@ class DashboardViewModel extends ChangeNotifier {
     print('📊 _processarVencimentos() finalizado');
   }
 
-  /// Gera a lista de lançamentos com agrupamento por mês e ano
+  /// Gera a lista de lançamentos: mostra somente as transações do mês atual
+  /// e adiciona um resumo (receitas/despesas) do mês anterior.
   List<dynamic> _gerarListaLancamentos(List<TransacaoModel> transacoes) {
     final List<dynamic> resultado = [];
 
     if (transacoes.isEmpty) return resultado;
 
-    final transacoesOrdenadas = List<TransacaoModel>.from(transacoes)
-      ..sort((a, b) => b.data.compareTo(a.data));
+    final now = DateTime.now();
+    final mesAtualKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
-    final Map<String, List<TransacaoModel>> transacoesPorMes = {};
+    final prevMonthDate = DateTime(now.year, now.month - 1, 1);
+    final mesAnteriorKey =
+        '${prevMonthDate.year}-${prevMonthDate.month.toString().padLeft(2, '0')}';
 
-    for (var t in transacoesOrdenadas) {
+    double totalPrevDespesas = 0.0;
+    double totalPrevReceitas = 0.0;
+
+    final List<TransacaoModel> transacoesMesAtual = [];
+
+    for (var t in transacoes) {
       final data = DateTime.tryParse(t.data);
       if (data == null) continue;
 
       final chave = '${data.year}-${data.month.toString().padLeft(2, '0')}';
-      if (!transacoesPorMes.containsKey(chave)) {
-        transacoesPorMes[chave] = [];
-      }
-      transacoesPorMes[chave]!.add(t);
-    }
 
-    final Map<int, List<TransacaoModel>> transacoesPorAno = {};
-    for (var t in transacoesOrdenadas) {
-      final data = DateTime.tryParse(t.data);
-      if (data == null) continue;
-
-      if (!transacoesPorAno.containsKey(data.year)) {
-        transacoesPorAno[data.year] = [];
-      }
-      transacoesPorAno[data.year]!.add(t);
-    }
-
-    final now = DateTime.now();
-    final mesAtual = '${now.year}-${now.month.toString().padLeft(2, '0')}';
-
-    final mesesOrdenados = transacoesPorMes.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
-
-    for (var mes in mesesOrdenados) {
-      final transacoesDoMes = transacoesPorMes[mes]!;
-
-      final dataAtual = DateTime.now();
-      final trintaDiasAtras = dataAtual.subtract(const Duration(days: 30));
-
-      for (var t in transacoesDoMes) {
-        final dataTransacao = DateTime.tryParse(t.data);
-        if (dataTransacao != null && dataTransacao.isAfter(trintaDiasAtras)) {
-          resultado.add(t);
-        }
-      }
-
-      if (mes != mesAtual || transacoesDoMes.isNotEmpty) {
-        final totalDespesas = transacoesDoMes
-            .where((t) => t.tipo == 'Despesa')
-            .fold(0.0, (sum, t) => sum + t.valor);
-
-        final totalReceitas = transacoesDoMes
-            .where((t) => t.tipo == 'Receita')
-            .fold(0.0, (sum, t) => sum + t.valor);
-
-        if (totalDespesas > 0 || totalReceitas > 0) {
-          final partes = mes.split('-');
-          final ano = int.parse(partes[0]);
-          final mesNum = int.parse(partes[1]);
-
-          const mesesNomes = [
-            'Janeiro',
-            'Fevereiro',
-            'Março',
-            'Abril',
-            'Maio',
-            'Junho',
-            'Julho',
-            'Agosto',
-            'Setembro',
-            'Outubro',
-            'Novembro',
-            'Dezembro',
-          ];
-
-          final nomeMes = mesesNomes[mesNum - 1];
-
-          resultado.add({
-            'tipo': 'resumo_mes',
-            'titulo': '$nomeMes $ano',
-            'valor': totalDespesas - totalReceitas,
-            'totalDespesas': totalDespesas,
-            'totalReceitas': totalReceitas,
-            'mes': mes,
-          });
+      if (chave == mesAtualKey) {
+        transacoesMesAtual.add(t);
+      } else if (chave == mesAnteriorKey) {
+        if (t.tipo == 'Despesa') {
+          totalPrevDespesas += t.valor;
+        } else if (t.tipo == 'Receita') {
+          totalPrevReceitas += t.valor;
         }
       }
     }
 
-    final anosOrdenados = transacoesPorAno.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
+    // Adiciona resumo do mês anterior (se houver valores)
+    if (totalPrevDespesas > 0 || totalPrevReceitas > 0) {
+      const mesesNomes = [
+        'Janeiro',
+        'Fevereiro',
+        'Março',
+        'Abril',
+        'Maio',
+        'Junho',
+        'Julho',
+        'Agosto',
+        'Setembro',
+        'Outubro',
+        'Novembro',
+        'Dezembro',
+      ];
 
-    for (var ano in anosOrdenados) {
-      final transacoesDoAno = transacoesPorAno[ano]!;
+      final partes = mesAnteriorKey.split('-');
+      final ano = int.parse(partes[0]);
+      final mesNum = int.parse(partes[1]);
 
-      final totalDespesas = transacoesDoAno
-          .where((t) => t.tipo == 'Despesa')
-          .fold(0.0, (sum, t) => sum + t.valor);
-
-      final totalReceitas = transacoesDoAno
-          .where((t) => t.tipo == 'Receita')
-          .fold(0.0, (sum, t) => sum + t.valor);
-
-      if (totalDespesas > 0 || totalReceitas > 0) {
-        resultado.add({
-          'tipo': 'resumo_ano',
-          'titulo': ano.toString(),
-          'valor': totalDespesas - totalReceitas,
-          'totalDespesas': totalDespesas,
-          'totalReceitas': totalReceitas,
-          'ano': ano,
-        });
-      }
+      resultado.add({
+        'tipo': 'resumo_mes',
+        'titulo': '${mesesNomes[mesNum - 1]} $ano',
+        'valor': totalPrevDespesas - totalPrevReceitas,
+        'totalDespesas': totalPrevDespesas,
+        'totalReceitas': totalPrevReceitas,
+        'mes': mesAnteriorKey,
+      });
     }
+
+    // Ordena e adiciona as transações apenas do mês atual
+    transacoesMesAtual.sort((a, b) {
+      final da = DateTime.tryParse(a.data);
+      final db = DateTime.tryParse(b.data);
+      if (da != null && db != null) {
+        final cmp = db.compareTo(da);
+        if (cmp != 0) return cmp;
+      }
+      return (b.id ?? 0).compareTo(a.id ?? 0);
+    });
+
+    resultado.addAll(transacoesMesAtual);
 
     return resultado;
   }
@@ -649,6 +817,8 @@ class DashboardViewModel extends ChangeNotifier {
           .toList();
       _despesasMes = _sum(todasDespesasMes);
 
+      await _calcularComprometimentoReceita(transacoes);
+
       final receitasFuturas = transacoesParaSaldo
           .where((t) => t.tipo == 'Receita' && _isDataFutura(t.data))
           .toList();
@@ -661,7 +831,8 @@ class DashboardViewModel extends ChangeNotifier {
 
       final cards = await _creditCardRepository.listarAtivos();
       final resumoLimites = await _creditCardRepository.resumirLimites();
-      final proximaFatura = await _creditCardInvoiceRepository.proximaFatura();
+      final faturasPendentes = await _creditCardInvoiceRepository
+          .listarFaturasPendentes();
       final resumoVale = await _foodCardService.resumoDashboard();
 
       _quantidadeCartoes = cards.length;
@@ -669,8 +840,8 @@ class DashboardViewModel extends ChangeNotifier {
       _limiteUtilizadoCartoes = resumoLimites['utilizado'] ?? 0;
       _limiteDisponivelCartoes = resumoLimites['disponivel'] ?? 0;
 
-      _proximaFaturaValor = _valorFaturaAberta(proximaFatura);
-      _proximoVencimentoFatura = proximaFatura?.vencimento ?? '';
+      _proximaFaturaValor = _somarFaturasPendentes(faturasPendentes);
+      _proximoVencimentoFatura = _buscarProximoVencimento(faturasPendentes);
 
       _quantidadeVales = resumoVale['quantidade'] as int? ?? 0;
       _saldoValeAlimentacao = resumoVale['saldoAtual'] as double? ?? 0;
@@ -701,9 +872,21 @@ class DashboardViewModel extends ChangeNotifier {
     return data.isAfter(hoje);
   }
 
-  double _valorFaturaAberta(CreditCardInvoiceModel? invoice) {
-    if (invoice == null) return 0;
-    return invoice.saldoDevedor;
+  double _somarFaturasPendentes(List<CreditCardInvoiceModel> invoices) {
+    return invoices.fold<double>(
+      0,
+      (total, invoice) => total + invoice.saldoDevedor,
+    );
+  }
+
+  String _buscarProximoVencimento(List<CreditCardInvoiceModel> invoices) {
+    final abertas = invoices
+        .where((invoice) => invoice.saldoDevedor > 0)
+        .toList();
+    if (abertas.isEmpty) return '';
+
+    abertas.sort((a, b) => a.vencimento.compareTo(b.vencimento));
+    return abertas.first.vencimento;
   }
 
   double _sum(List<TransacaoModel> list) {

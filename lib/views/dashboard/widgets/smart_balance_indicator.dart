@@ -1,4 +1,3 @@
-
 // lib/views/dashboard/widgets/smart_balance_indicator.dart
 
 import 'package:flutter/material.dart';
@@ -46,10 +45,12 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
     with TickerProviderStateMixin {
   late AnimationController _animationController;
   late AnimationController _balanceChangeController;
+  late AnimationController _measurementController;
   late AnimationController _gradientController;
   late Animation<double> _scaleAnimation;
   late Animation<double> _fadeAnimation;
-  late Animation<double> _balanceAnimation;
+  late Animation<double> _scoreAnimation;
+  late Animation<double> _powerAnimation;
   late PageController _pageController;
   Timer? _carouselTimer;
 
@@ -74,11 +75,9 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
       vsync: this,
     );
 
-    _balanceAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _balanceChangeController,
-        curve: Curves.easeOutCubic,
-      ),
+    _measurementController = AnimationController(
+      duration: const Duration(milliseconds: 1100),
+      vsync: this,
     );
 
     _gradientController = AnimationController(
@@ -104,6 +103,12 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
       ),
     );
 
+    _configureMeasurementAnimations(
+      widget.viewModel.financialScore,
+      _poderFinanceiro,
+    );
+    _measurementController.forward(from: 0.0);
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _startCarousel();
     });
@@ -112,17 +117,22 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
   @override
   void didUpdateWidget(SmartBalanceIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
-    
+
     final novoScore = widget.viewModel.financialScore;
+    final novoSaldo = _poderFinanceiro;
+
     if (_previousScore != novoScore) {
       _animationController.forward(from: 0.0);
+      _configureMeasurementAnimations(novoScore, novoSaldo);
+      _measurementController.forward(from: 0.0);
       _previousScore = novoScore;
       _startCarousel();
     }
 
-    final novoSaldo = _poderFinanceiro;
     if (_previousBalance != novoSaldo) {
       _balanceChangeController.forward(from: 0.0);
+      _configureMeasurementAnimations(novoScore, novoSaldo);
+      _measurementController.forward(from: 0.0);
       _previousBalance = novoSaldo;
 
       final level = _getFinancialLevel(novoSaldo);
@@ -139,20 +149,39 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
   void dispose() {
     _animationController.dispose();
     _balanceChangeController.dispose();
+    _measurementController.dispose();
     _gradientController.dispose();
     _pageController.dispose();
     _carouselTimer?.cancel();
     super.dispose();
   }
 
+  void _configureMeasurementAnimations(int score, double poderFinanceiro) {
+    final boundedScore = score.clamp(0, 100).toDouble();
+    final easing = CurvedAnimation(
+      parent: _measurementController,
+      curve: Curves.easeOutCubic,
+    );
+
+    _scoreAnimation = Tween<double>(
+      begin: 0,
+      end: boundedScore,
+    ).animate(easing);
+    _powerAnimation = Tween<double>(
+      begin: 0,
+      end: poderFinanceiro,
+    ).animate(easing);
+  }
+
   void _startCarousel() {
     _carouselTimer?.cancel();
-    
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _pageController.hasClients) {
         _carouselTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
           if (mounted && _pageController.hasClients) {
-            final nextIndex = (_currentMessageIndex + 1) % _getMessages().length;
+            final nextIndex =
+                (_currentMessageIndex + 1) % _getMessages().length;
             _pageController.animateToPage(
               nextIndex,
               duration: const Duration(milliseconds: 600),
@@ -180,8 +209,6 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
     final saldo = widget.viewModel.saldoDisponivel;
     final valeAlimentacao = widget.viewModel.saldoValeAlimentacao;
     final poderFinanceiro = _poderFinanceiro;
-    final score = widget.viewModel.financialScore;
-    final mensagens = _getMessages();
 
     final level = _getFinancialLevel(poderFinanceiro);
 
@@ -190,8 +217,14 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
     }
 
     return AnimatedBuilder(
-      animation: _balanceChangeController,
+      animation: Listenable.merge([
+        _balanceChangeController,
+        _measurementController,
+      ]),
       builder: (context, child) {
+        final animatedScore = _scoreAnimation.value.round().clamp(0, 100);
+        final animatedPoderFinanceiro = _powerAnimation.value;
+
         return Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -245,7 +278,7 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              '$score',
+                              '$animatedScore',
                               style: TextStyle(
                                 color: Colors.grey.shade800,
                                 fontWeight: FontWeight.bold,
@@ -279,7 +312,11 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.savings, color: Color(0xFFFF8F00), size: 20),
+                          const Icon(
+                            Icons.savings,
+                            color: Color(0xFFFF8F00),
+                            size: 20,
+                          ),
                           const SizedBox(width: 6),
                           Text(
                             'Poder Financeiro',
@@ -294,7 +331,10 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
                       const SizedBox(height: 2),
                       Text(
                         'Saldo + Vale Alimentação',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade500,
+                        ),
                       ),
                     ],
                   ),
@@ -308,7 +348,7 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
                           ? const Color(0xFF43A047)
                           : const Color(0xFFE53935),
                     ),
-                    child: Text(_formatCurrency(poderFinanceiro)),
+                    child: Text(_formatCurrency(animatedPoderFinanceiro)),
                   ),
                 ],
               ),
@@ -393,7 +433,7 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
               const SizedBox(height: 12),
 
               // Barra de Progresso
-              _buildProgressBar(score),
+              _buildProgressBar(animatedScore / 100),
 
               const SizedBox(height: 16),
 
@@ -426,8 +466,8 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
     );
   }
 
-  Widget _buildProgressBar(int score) {
-    final porcentagem = score / 100;
+  Widget _buildProgressBar(double porcentagem) {
+    final boundedPorcentagem = porcentagem.clamp(0.0, 1.0);
 
     return Column(
       children: [
@@ -443,9 +483,9 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
-              if (porcentagem > 0)
+              if (boundedPorcentagem > 0)
                 FractionallySizedBox(
-                  widthFactor: porcentagem,
+                  widthFactor: boundedPorcentagem,
                   child: Container(
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
@@ -542,9 +582,13 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
     }
 
     if (vale > 0 && saldo < 0) {
-      messages.add('🍽️ Seu vale-alimentação está ajudando! Use com sabedoria.');
+      messages.add(
+        '🍽️ Seu vale-alimentação está ajudando! Use com sabedoria.',
+      );
     } else if (vale > 0) {
-      messages.add('🍽️ Você tem ${_formatCurrency(vale)} disponível no vale-alimentação.');
+      messages.add(
+        '🍽️ Você tem ${_formatCurrency(vale)} disponível no vale-alimentação.',
+      );
     }
 
     if (widget.viewModel.percentualCartao > 0.7) {
@@ -552,7 +596,9 @@ class _SmartBalanceIndicatorState extends State<SmartBalanceIndicator>
     }
 
     if (widget.viewModel.contasAPagar > 0) {
-      messages.add('📋 Organize ${widget.viewModel.quantidadeContasAPagar} contas a pagar.');
+      messages.add(
+        '📋 Organize ${widget.viewModel.quantidadeContasAPagar} contas a pagar.',
+      );
     }
 
     return messages;

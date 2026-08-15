@@ -49,6 +49,51 @@ void main() {
     expect(card.limiteDisponivel, 3200);
   });
 
+  test('exclusao de compra restaura limite e fatura', () async {
+    final cardId = await cardRepository.inserir(
+      CreditCardModel(
+        nome: 'Reversao',
+        banco: 'Banco',
+        bandeira: 'Visa',
+        cor: '#ABCDEF',
+        limiteTotal: 1000,
+        limiteUtilizado: 0,
+        diaFechamento: 5,
+        diaVencimento: 15,
+        dataCriacao: DateTime.now().toIso8601String(),
+      ),
+    );
+
+    await creditService.registrarCompra(
+      cartaoId: cardId,
+      descricao: 'Supermercado',
+      dataCompra: DateTime(2026, 7, 6),
+      valorTotal: 100,
+      quantidadeParcelas: 1,
+    );
+
+    var card = await cardRepository.buscarPorId(cardId);
+    expect(card!.limiteUtilizado, 100);
+
+    var invoice = await invoiceRepository.proximaFatura();
+    expect(invoice!.valorTotal, 100);
+
+    await creditService.reverterCompra(
+      cartaoId: cardId,
+      descricao: 'Supermercado',
+      dataCompra: DateTime(2026, 7, 6),
+      valorTotal: 100,
+      quantidadeParcelas: 1,
+    );
+
+    card = await cardRepository.buscarPorId(cardId);
+    expect(card!.limiteUtilizado, 0);
+    expect(card.limiteDisponivel, 1000);
+
+    invoice = await invoiceRepository.buscarPorId(invoice.id!);
+    expect(invoice, isNull);
+  });
+
   test('compra a vista gera uma parcela e atualiza limite', () async {
     final cardId = await cardRepository.inserir(
       CreditCardModel(
@@ -160,6 +205,43 @@ void main() {
 
     final invoices = await invoiceRepository.listarFaturas();
     expect(invoices.length, 5);
+  });
+
+  test('compra apos fechamento entra na competencia seguinte', () async {
+    final cardId = await cardRepository.inserir(
+      CreditCardModel(
+        nome: 'Fechamento',
+        banco: 'Banco',
+        bandeira: 'Visa',
+        cor: '#123123',
+        limiteTotal: 4000,
+        limiteUtilizado: 0,
+        diaFechamento: 5,
+        diaVencimento: 15,
+        dataCriacao: DateTime.now().toIso8601String(),
+      ),
+    );
+
+    await creditService.registrarCompra(
+      cartaoId: cardId,
+      descricao: 'Compra apos fechamento',
+      dataCompra: DateTime(2026, 7, 6),
+      valorTotal: 300,
+      quantidadeParcelas: 1,
+    );
+
+    final invoiceAtual = await invoiceRepository.buscarPorCartaoECompetencia(
+      cardId,
+      '2026-07',
+    );
+    final proximaInvoice = await invoiceRepository.buscarPorCartaoECompetencia(
+      cardId,
+      '2026-08',
+    );
+
+    expect(invoiceAtual, isNull);
+    expect(proximaInvoice, isNotNull);
+    expect(proximaInvoice!.valorTotal, 300);
   });
 
   test('pagamento total da fatura libera limite correspondente', () async {
@@ -283,7 +365,7 @@ void main() {
 
     final proxima = await invoiceRepository.buscarPorCartaoECompetencia(
       cardId,
-      '2026-06',
+      '2026-07',
     );
     expect(proxima, isNotNull);
     expect(proxima!.valorTotal, 900);

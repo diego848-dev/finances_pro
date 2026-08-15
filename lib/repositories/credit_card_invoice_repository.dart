@@ -37,6 +37,7 @@ class CreditCardInvoiceRepository {
 
     if (atual == null) {
       final id = await db.insert('credit_card_invoices', invoice.toMap());
+      DatabaseHelper.instance.notifyChange();
       return invoice.copyWith(id: id);
     }
 
@@ -57,8 +58,110 @@ class CreditCardInvoiceRepository {
       where: 'id = ?',
       whereArgs: [atual.id],
     );
+    DatabaseHelper.instance.notifyChange();
 
     return merged;
+  }
+
+  Future<List<CreditCardInstallmentModel>> buscarParcelasPorCompra({
+    required int cartaoId,
+    required String descricaoCompra,
+    required int quantidade,
+    required String competenciaInicial,
+    required double valorTotal,
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _databaseHelper.database;
+    final rows = await db.query(
+      'credit_card_installments',
+      where: 'cartaoId = ? AND descricaoCompra = ? AND quantidade = ?',
+      whereArgs: [cartaoId, descricaoCompra, quantidade],
+      orderBy: 'id ASC',
+    );
+    final all = rows.map(CreditCardInstallmentModel.fromMap).toList();
+    if (all.isEmpty) return [];
+
+    final groups = <List<CreditCardInstallmentModel>>[];
+    List<CreditCardInstallmentModel>? current;
+    for (final parcela in all) {
+      if (parcela.numero == 1) {
+        current = [parcela];
+        groups.add(current);
+      } else if (current != null && parcela.numero == current.length + 1) {
+        current.add(parcela);
+      }
+    }
+
+    final matching = groups.where((group) {
+      if (group.length != quantidade) return false;
+      if (group.first.competencia != competenciaInicial) return false;
+      final sum = group.fold<double>(0, (total, p) => total + p.valor);
+      return (sum - valorTotal).abs() < 0.01;
+    }).toList();
+
+    if (matching.isEmpty) return [];
+    return matching.last;
+  }
+
+  Future<void> decrementarValorFatura(
+    int cardId,
+    String competencia,
+    double valor, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _databaseHelper.database;
+    final atual = await buscarPorCartaoECompetencia(
+      cardId,
+      competencia,
+      executor: db,
+    );
+    if (atual == null || atual.id == null) return;
+
+    final novoValor = (atual.valorTotal - valor)
+        .clamp(0, double.infinity)
+        .toDouble();
+    await db.update(
+      'credit_card_invoices',
+      {'valorTotal': novoValor},
+      where: 'id = ?',
+      whereArgs: [atual.id],
+    );
+    DatabaseHelper.instance.notifyChange();
+  }
+
+  Future<void> limparFaturaSeVazia(
+    int invoiceId, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _databaseHelper.database;
+    final invoice = await buscarPorId(invoiceId, executor: db);
+    if (invoice == null) return;
+    if (invoice.valorTotal >= 0.009) return;
+    if (invoice.valorPago >= 0.009 || invoice.valorRolado >= 0.009) return;
+
+    final parcelas = await listarParcelasPorFatura(invoiceId, executor: db);
+    if (parcelas.isNotEmpty) return;
+
+    await db.delete(
+      'credit_card_invoices',
+      where: 'id = ?',
+      whereArgs: [invoiceId],
+    );
+    DatabaseHelper.instance.notifyChange();
+  }
+
+  Future<void> excluirParcelasPorIds(
+    List<int> ids, {
+    DatabaseExecutor? executor,
+  }) async {
+    if (ids.isEmpty) return;
+    final db = executor ?? await _databaseHelper.database;
+    await db.delete(
+      'credit_card_installments',
+      where: 'id IN (${List.filled(ids.length, '?').join(',')})',
+      whereArgs: ids,
+    );
+    DatabaseHelper.instance.notifyChange();
   }
 
   Future<void> incrementarValorFatura(
@@ -89,15 +192,13 @@ class CreditCardInvoiceRepository {
       );
       return;
     }
-
     await db.update(
       'credit_card_invoices',
-      {
-        'valorTotal': atual.valorTotal + valor,
-      },
+      {'valorTotal': atual.valorTotal + valor},
       where: 'id = ?',
       whereArgs: [atual.id],
     );
+    DatabaseHelper.instance.notifyChange();
   }
 
   Future<int> inserirParcela(
@@ -105,7 +206,9 @@ class CreditCardInvoiceRepository {
     DatabaseExecutor? executor,
   }) async {
     final db = executor ?? await _databaseHelper.database;
-    return db.insert('credit_card_installments', installment.toMap());
+    final id = await db.insert('credit_card_installments', installment.toMap());
+    DatabaseHelper.instance.notifyChange();
+    return id;
   }
 
   Future<List<CreditCardInstallmentModel>> listarParcelasPorFatura(
@@ -230,7 +333,10 @@ class CreditCardInvoiceRepository {
     );
   }
 
-  Future<void> excluirFatura(int invoiceId, {DatabaseExecutor? executor}) async {
+  Future<void> excluirFatura(
+    int invoiceId, {
+    DatabaseExecutor? executor,
+  }) async {
     final db = executor ?? await _databaseHelper.database;
     await db.delete(
       'credit_card_installments',
@@ -244,8 +350,14 @@ class CreditCardInvoiceRepository {
     );
   }
 
-  Future<double> somarParcelasAbertas(int invoiceId, {DatabaseExecutor? executor}) async {
-    final parcelas = await listarParcelasPorFatura(invoiceId, executor: executor);
+  Future<double> somarParcelasAbertas(
+    int invoiceId, {
+    DatabaseExecutor? executor,
+  }) async {
+    final parcelas = await listarParcelasPorFatura(
+      invoiceId,
+      executor: executor,
+    );
     return parcelas
         .where((p) => p.status == CreditCardInstallmentStatus.aberta)
         .fold<double>(0, (sum, p) => sum + p.valor);

@@ -9,10 +9,18 @@ class TransacaoRepository {
   Future<void> _ensureColumns(DatabaseExecutor db) async {
     final columns = await db.rawQuery('PRAGMA table_info(transacoes)');
     final hasOrigem = columns.any((column) => column['name'] == 'origem');
-    final hasFormaPagamento = columns.any((column) => column['name'] == 'formaPagamento');
-    final hasCartaoCreditoId = columns.any((column) => column['name'] == 'cartaoCreditoId');
-    final hasFoodCardId = columns.any((column) => column['name'] == 'foodCardId');
-    final hasQuantidadeParcelas = columns.any((column) => column['name'] == 'quantidadeParcelas');
+    final hasFormaPagamento = columns.any(
+      (column) => column['name'] == 'formaPagamento',
+    );
+    final hasCartaoCreditoId = columns.any(
+      (column) => column['name'] == 'cartaoCreditoId',
+    );
+    final hasFoodCardId = columns.any(
+      (column) => column['name'] == 'foodCardId',
+    );
+    final hasQuantidadeParcelas = columns.any(
+      (column) => column['name'] == 'quantidadeParcelas',
+    );
     final hasLancado = columns.any((column) => column['name'] == 'lancado');
 
     if (!hasOrigem) {
@@ -28,7 +36,9 @@ class TransacaoRepository {
     }
 
     if (!hasCartaoCreditoId) {
-      await db.execute('ALTER TABLE transacoes ADD COLUMN cartaoCreditoId INTEGER');
+      await db.execute(
+        'ALTER TABLE transacoes ADD COLUMN cartaoCreditoId INTEGER',
+      );
     }
 
     if (!hasFoodCardId) {
@@ -81,11 +91,7 @@ class TransacaoRepository {
     int id,
   ) async {
     await _ensureColumns(executor);
-    return executor.delete(
-      'transacoes',
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    return executor.delete('transacoes', where: 'id = ?', whereArgs: [id]);
   }
 
   // ==================== MÉTODOS ANTIGOS (mantidos por compatibilidade) ====================
@@ -93,35 +99,38 @@ class TransacaoRepository {
   Future<int> inserirTransacao(TransacaoModel transacao) async {
     final Database db = await _databaseHelper.database;
     await _ensureColumns(db);
-
-    return await db.insert(
+    final id = await db.insert(
       'transacoes',
       transacao.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    DatabaseHelper.instance.notifyChange();
+    return id;
   }
 
   Future<int> atualizarTransacao(TransacaoModel transacao) async {
     final Database db = await _databaseHelper.database;
     await _ensureColumns(db);
-
-    return await db.update(
+    final updated = await db.update(
       'transacoes',
       transacao.toMap(),
       where: 'id = ?',
       whereArgs: [transacao.id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return updated;
   }
 
   Future<int> excluirTransacao(int id) async {
     final Database db = await _databaseHelper.database;
-    await _ensureColumns(db);   // ← adicionado
-
-    return await db.delete(
+    await _ensureColumns(db); // ← adicionado
+    final removed = await db.delete(
       'transacoes',
       where: 'id = ?',
       whereArgs: [id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return removed;
   }
 
   // ==================== CONSULTAS ====================
@@ -224,7 +233,8 @@ class TransacaoRepository {
     final result = await executor.query(
       'transacoes',
       columns: const ['id'],
-      where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND substr(data, 1, 7) = ?',
+      where:
+          'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND substr(data, 1, 7) = ?',
       whereArgs: [origem, descricao, categoriaId, tipo, mesReferencia],
       limit: 1,
     );
@@ -239,12 +249,33 @@ class TransacaoRepository {
     required int categoriaId,
     required String tipo,
     required String dataReferencia,
+    double? valor,
   }) async {
+    final whereClauses = <String>[
+      'origem = ?',
+      'descricao = ?',
+      'categoriaId = ?',
+      'tipo = ?',
+      'data = ?',
+    ];
+    final whereArgs = <Object?>[
+      origem,
+      descricao,
+      categoriaId,
+      tipo,
+      dataReferencia,
+    ];
+
+    if (valor != null) {
+      whereClauses.add('valor = ?');
+      whereArgs.add(valor);
+    }
+
     final result = await executor.query(
       'transacoes',
       columns: const ['id'],
-      where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
-      whereArgs: [origem, descricao, categoriaId, tipo, dataReferencia],
+      where: whereClauses.join(' AND '),
+      whereArgs: whereArgs,
       limit: 1,
     );
 
@@ -263,8 +294,15 @@ class TransacaoRepository {
     final result = await db.query(
       'transacoes',
       columns: const ['id'],
-      where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
-      whereArgs: ['automatico_vencimento', descricao, categoriaId, tipo, dataReferencia],
+      where:
+          'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
+      whereArgs: [
+        'automatico_vencimento',
+        descricao,
+        categoriaId,
+        tipo,
+        dataReferencia,
+      ],
       limit: 1,
     );
 
@@ -281,8 +319,15 @@ class TransacaoRepository {
     final result = await executor.query(
       'transacoes',
       columns: const ['id'],
-      where: 'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
-      whereArgs: ['automatico_vencimento', descricao, categoriaId, tipo, dataReferencia],
+      where:
+          'origem = ? AND descricao = ? AND categoriaId = ? AND tipo = ? AND data = ?',
+      whereArgs: [
+        'automatico_vencimento',
+        descricao,
+        categoriaId,
+        tipo,
+        dataReferencia,
+      ],
       limit: 1,
     );
 

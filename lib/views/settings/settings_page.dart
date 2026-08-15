@@ -5,6 +5,7 @@ import '../categories/categories_page.dart';
 import '../credit_cards/credit_cards_page.dart';
 import '../food_cards/food_cards_page.dart';
 import '../../viewmodels/dashboard_viewmodel.dart';
+import '../../viewmodels/ai_assistant_viewmodel.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -102,6 +103,99 @@ class SettingsPage extends StatelessWidget {
                 value: dashboardViewModel.showSmartIndicator,
                 onChanged: (value) {
                   dashboardViewModel.atualizarMostrarSmartIndicator(value);
+                },
+              );
+            },
+          ),
+
+          Consumer<DashboardViewModel>(
+            builder: (context, dashboardViewModel, child) {
+              return SwitchListTile(
+                title: const Text('Mostrar Card do Assistente IA'),
+                subtitle: const Text(
+                  'Exibir card da IA no carrossel do dashboard',
+                ),
+                value: dashboardViewModel.showAICard,
+                onChanged: (value) {
+                  dashboardViewModel.atualizarMostrarAICard(value);
+                },
+              );
+            },
+          ),
+
+          const SizedBox(height: 6),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Ordem dos cards do Dashboard',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+          ),
+          Consumer<DashboardViewModel>(
+            builder: (context, dashboardViewModel, child) {
+              final order = dashboardViewModel.dashboardCardOrder;
+              return Column(
+                children: List.generate(order.length, (index) {
+                  final id = order[index];
+                  final canUp = index > 0;
+                  final canDown = index < order.length - 1;
+                  final isVisible = dashboardViewModel.cardEstaVisivel(id);
+                  return ListTile(
+                    leading: Icon(
+                      isVisible ? Icons.drag_indicator : Icons.visibility_off,
+                    ),
+                    title: Text(dashboardViewModel.nomeCard(id)),
+                    subtitle: Text(
+                      isVisible
+                          ? 'Visível no dashboard'
+                          : 'Oculto no dashboard',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Mover para cima',
+                          onPressed: canUp
+                              ? () => dashboardViewModel.moverCardParaCima(id)
+                              : null,
+                          icon: const Icon(Icons.keyboard_arrow_up),
+                        ),
+                        IconButton(
+                          tooltip: 'Mover para baixo',
+                          onPressed: canDown
+                              ? () => dashboardViewModel.moverCardParaBaixo(id)
+                              : null,
+                          icon: const Icon(Icons.keyboard_arrow_down),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              );
+            },
+          ),
+
+          const Divider(height: 32, thickness: 1),
+
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Assistente IA',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          Consumer<AIAssistantViewModel>(
+            builder: (context, aiViewModel, child) {
+              return SwitchListTile(
+                title: const Text('Ativar Chat Online'),
+                subtitle: const Text(
+                  'Quando ativado, tenta usar internet para respostas mais avançadas; se falhar, usa modo local.',
+                ),
+                value: aiViewModel.onlineEnabled,
+                onChanged: (value) {
+                  aiViewModel.setOnlineEnabled(value);
                 },
               );
             },

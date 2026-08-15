@@ -24,7 +24,8 @@ class CreditCardsPage extends StatelessWidget {
     if (invoice.status == CreditCardInvoiceStatus.paga) {
       return Colors.green;
     }
-    if (invoice.estaVencida || invoice.status == CreditCardInvoiceStatus.vencida) {
+    if (invoice.estaVencida ||
+        invoice.status == CreditCardInvoiceStatus.vencida) {
       return Colors.red;
     }
     if (invoice.status == CreditCardInvoiceStatus.parcialmentePaga) {
@@ -121,7 +122,9 @@ class CreditCardsPage extends StatelessWidget {
             const SizedBox(height: 12),
             TextFormField(
               controller: valorController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               inputFormatters: [
                 FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
               ],
@@ -171,21 +174,53 @@ class CreditCardsPage extends StatelessWidget {
       return;
     }
 
-    final valor = double.tryParse(
-      valorController.text.replaceAll(',', '.'),
-    );
+    final valor = double.tryParse(valorController.text.replaceAll(',', '.'));
     valorController.dispose();
 
     try {
+      print('💳 iniciando pagamento da fatura ${invoice.competencia}...');
+      print('💰 Valor: R\$ ${valor?.toStringAsFixed(2)}, Conta: $contaOrigem');
+
       await context.read<CreditCardViewModel>().pagarFatura(
-            invoiceId: invoice.id!,
-            contaOrigem: contaOrigem,
-            valor: valor,
-          );
+        invoiceId: invoice.id!,
+        contaOrigem: contaOrigem,
+        valor: valor,
+      );
+
+      if (!context.mounted) return;
+
+      print('✅ Pagamento registrado com sucesso!');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✅ Pagamento registrado com sucesso!'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+
+      // Força refresh da página após pagamento
+      if (context.mounted) {
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (context.mounted) {
+          context.read<CreditCardViewModel>().carregarDados();
+        }
+      }
     } on StateError catch (e) {
       if (!context.mounted) return;
+      print('❌ StateError ao pagar fatura: ${e.message}');
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
+        SnackBar(
+          content: Text('❌ Erro: ${e.message}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      print('❌ Erro inesperado ao pagar fatura: $e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Erro inesperado: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
     }
   }
@@ -218,7 +253,9 @@ class CreditCardsPage extends StatelessWidget {
             const SizedBox(height: 12),
             TextFormField(
               controller: jurosController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               inputFormatters: [
                 FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
               ],
@@ -244,7 +281,8 @@ class CreditCardsPage extends StatelessWidget {
     );
 
     final parcelas = int.tryParse(parcelasController.text) ?? 0;
-    final juros = double.tryParse(jurosController.text.replaceAll(',', '.')) ?? 0;
+    final juros =
+        double.tryParse(jurosController.text.replaceAll(',', '.')) ?? 0;
     parcelasController.dispose();
     jurosController.dispose();
 
@@ -253,15 +291,15 @@ class CreditCardsPage extends StatelessWidget {
 
     try {
       await context.read<CreditCardViewModel>().parcelarFatura(
-            invoiceId: invoice.id!,
-            quantidadeParcelas: parcelas,
-            taxaJurosMensal: juros,
-          );
+        invoiceId: invoice.id!,
+        quantidadeParcelas: parcelas,
+        taxaJurosMensal: juros,
+      );
     } on StateError catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -354,7 +392,8 @@ class CreditCardsPage extends StatelessWidget {
                             if (value == 'editar') {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (_) => NovoCreditCardPage(card: card),
+                                  builder: (_) =>
+                                      NovoCreditCardPage(card: card),
                                 ),
                               );
                             } else if (value == 'excluir') {
@@ -362,8 +401,14 @@ class CreditCardsPage extends StatelessWidget {
                             }
                           },
                           itemBuilder: (ctx) => const [
-                            PopupMenuItem(value: 'editar', child: Text('Editar')),
-                            PopupMenuItem(value: 'excluir', child: Text('Excluir')),
+                            PopupMenuItem(
+                              value: 'editar',
+                              child: Text('Editar'),
+                            ),
+                            PopupMenuItem(
+                              value: 'excluir',
+                              child: Text('Excluir'),
+                            ),
                           ],
                         ),
                       ),
@@ -375,7 +420,10 @@ class CreditCardsPage extends StatelessWidget {
                     const Expanded(
                       child: Text(
                         'Faturas',
-                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     TextButton.icon(
@@ -417,7 +465,9 @@ class CreditCardsPage extends StatelessWidget {
                               Text(
                                 'Saldo: ${_moeda(invoice.saldoDevedor)}',
                                 style: TextStyle(
-                                  color: invoice.estaVencida ? Colors.red : null,
+                                  color: invoice.estaVencida
+                                      ? Colors.red
+                                      : null,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -432,7 +482,8 @@ class CreditCardsPage extends StatelessWidget {
                         isThreeLine: true,
                         trailing: invoice.podePagar
                             ? FilledButton.tonal(
-                                onPressed: () => _mostrarAcoesFatura(context, invoice),
+                                onPressed: () =>
+                                    _mostrarAcoesFatura(context, invoice),
                                 child: const Text('Acoes'),
                               )
                             : Icon(
@@ -452,9 +503,9 @@ class CreditCardsPage extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const NovoCreditCardPage()),
-          );
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const NovoCreditCardPage()));
         },
         child: const Icon(Icons.add),
       ),

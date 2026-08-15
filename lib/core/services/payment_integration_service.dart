@@ -79,9 +79,17 @@ class PaymentIntegrationService {
     
     switch (tipo) {
       case PagamentoTipo.credito:
-        print('ℹ️ Crédito - reversão ainda não implementada');
         final cardId = transacao.cartaoCreditoId;
         if (cardId == null) return;
+
+        await _creditCardService.reverterCompra(
+          cartaoId: cardId,
+          descricao: transacao.descricao,
+          dataCompra: DateTime.tryParse(transacao.data) ?? DateTime.now(),
+          valorTotal: transacao.valor,
+          quantidadeParcelas: transacao.quantidadeParcelas,
+          executor: executor,
+        );
         break;
         
       case PagamentoTipo.cartaoAlimentacao:

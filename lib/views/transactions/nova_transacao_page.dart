@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/pagamento_tipo.dart';
+import '../../core/services/receipt_scanner_service.dart';
 import '../../models/categoria_model.dart';
+import '../../models/receipt_scan_result.dart';
 import '../../models/transacao_model.dart';
 import '../../viewmodels/categoria_viewmodel.dart';
 import '../../viewmodels/credit_card_viewmodel.dart';
@@ -32,7 +34,9 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
   final TextEditingController _descricaoController = TextEditingController();
   final TextEditingController _valorController = TextEditingController();
   final TextEditingController _dataController = TextEditingController();
-  final TextEditingController _parcelasController = TextEditingController(text: '1');
+  final TextEditingController _parcelasController = TextEditingController(
+    text: '1',
+  );
 
   String _tipo = 'Despesa';
   PagamentoTipo _pagamentoTipo = PagamentoTipo.pix;
@@ -40,6 +44,9 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
   int? _cartaoCreditoId;
   int? _foodCardId;
   DateTime _dataSelecionada = DateTime.now();
+  final ReceiptScannerService _scannerService = ReceiptScannerService();
+  bool _isScanning = false;
+  bool _preenchidoPorNotaFiscal = false;
 
   bool get _isEditing => widget.transacao != null;
   bool get _tipoFixo => widget.tipoInicial != null && !_isEditing;
@@ -72,6 +79,7 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
     _valorController.dispose();
     _dataController.dispose();
     _parcelasController.dispose();
+    _scannerService.dispose();
     super.dispose();
   }
 
@@ -85,7 +93,8 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
       return;
     }
 
-    final valor = double.tryParse(_valorController.text.replaceAll(',', '.')) ?? 0;
+    final valor =
+        double.tryParse(_valorController.text.replaceAll(',', '.')) ?? 0;
     if (valor <= 0) {
       return;
     }
@@ -105,22 +114,35 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
       categoriaId: categoriaId,
       tipo: _tipo,
       formaPagamento: _pagamentoTipo.dbValue,
-      cartaoCreditoId: _pagamentoTipo == PagamentoTipo.credito ? _cartaoCreditoId : null,
-      foodCardId: _pagamentoTipo == PagamentoTipo.cartaoAlimentacao ? _foodCardId : null,
+      cartaoCreditoId: _pagamentoTipo == PagamentoTipo.credito
+          ? _cartaoCreditoId
+          : null,
+      foodCardId: _pagamentoTipo == PagamentoTipo.cartaoAlimentacao
+          ? _foodCardId
+          : null,
       quantidadeParcelas: _pagamentoTipo == PagamentoTipo.credito
           ? quantidadeParcelas
           : 1,
+      origem: _preenchidoPorNotaFiscal ? 'nota_fiscal' : 'manual',
     );
 
     final viewModel = context.read<TransacaoViewModel>();
-    if (_isEditing) {
-      await viewModel.atualizarTransacao(transacao);
-    } else {
-      await viewModel.adicionarTransacao(transacao);
-    }
+    try {
+      if (_isEditing) {
+        await viewModel.atualizarTransacao(transacao);
+      } else {
+        await viewModel.adicionarTransacao(transacao);
+      }
 
-    if (!mounted) return;
-    Navigator.of(context).pop();
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      // Exibe ao usuário o motivo pelo qual a transação não foi adicionada
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao salvar transação: ${e.toString()}')),
+      );
+    }
   }
 
   String _formatarData(DateTime data) {
@@ -148,6 +170,108 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
 
   List<CategoriaModel> _categoriasFiltradas(List<CategoriaModel> categorias) {
     return categorias.where((c) => c.tipo == _tipo).toList();
+  }
+
+  Future<void> _mostrarOpcoesEscanear() async {
+    final source = await showModalBottomSheet<ReceiptImageSource>(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Tirar foto'),
+                onTap: () =>
+                    Navigator.of(context).pop(ReceiptImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Escolher da galeria'),
+                onTap: () =>
+                    Navigator.of(context).pop(ReceiptImageSource.gallery),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (source == null || !mounted) return;
+    await _escanearNota(source);
+  }
+
+  Future<void> _escanearNota(ReceiptImageSource source) async {
+    setState(() => _isScanning = true);
+
+    try {
+      final categorias = context
+          .read<CategoriaViewModel>()
+          .categorias
+          .where((c) => c.tipo == 'Despesa')
+          .toList();
+
+      final resultado = await _scannerService.escanear(
+        source: source,
+        categorias: categorias,
+      );
+
+      if (!mounted || resultado == null) return;
+
+      _aplicarResultadoScan(resultado);
+
+      final confianca = resultado.confiancaGeral;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            confianca > 0
+                ? 'Nota identificada (${(confianca * 100).toStringAsFixed(0)}% de confiança). Revise os dados antes de salvar.'
+                : 'Dados extraídos da nota. Revise antes de salvar.',
+          ),
+        ),
+      );
+    } on ReceiptScannerException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao processar a nota fiscal: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isScanning = false);
+      }
+    }
+  }
+
+  void _aplicarResultadoScan(ReceiptScanResult resultado) {
+    setState(() {
+      _preenchidoPorNotaFiscal = true;
+
+      final descricao = (resultado.descricao ?? '').trim().isNotEmpty
+          ? resultado.descricao!.trim()
+          : (resultado.estabelecimento ?? '').trim();
+      if (descricao.isNotEmpty) {
+        _descricaoController.text = descricao;
+      }
+
+      if (resultado.valor != null && resultado.valor! > 0) {
+        _valorController.text = resultado.valor!.toStringAsFixed(2);
+      }
+
+      if (resultado.data != null) {
+        _dataSelecionada = resultado.data!;
+        _dataController.text = _formatarData(_dataSelecionada);
+      }
+
+      if (resultado.categoriaIdSugerida != null) {
+        _categoriaSelecionada = resultado.categoriaIdSugerida;
+      }
+    });
   }
 
   String get _titulo {
@@ -191,7 +315,9 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _valorController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9,\.]')),
                 ],
@@ -201,7 +327,9 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
                   prefixText: 'R\$ ',
                 ),
                 validator: (value) {
-                  final parsed = double.tryParse(value?.replaceAll(',', '.') ?? '');
+                  final parsed = double.tryParse(
+                    value?.replaceAll(',', '.') ?? '',
+                  );
                   if (parsed == null || parsed <= 0) {
                     return 'Informe um valor positivo';
                   }
@@ -228,10 +356,22 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
                   border: OutlineInputBorder(),
                 ),
                 items: const [
-                  DropdownMenuItem(value: PagamentoTipo.pix, child: Text('Pix')),
-                  DropdownMenuItem(value: PagamentoTipo.credito, child: Text('Credito')),
-                  DropdownMenuItem(value: PagamentoTipo.debito, child: Text('Debito')),
-                  DropdownMenuItem(value: PagamentoTipo.dinheiro, child: Text('Dinheiro')),
+                  DropdownMenuItem(
+                    value: PagamentoTipo.pix,
+                    child: Text('Pix'),
+                  ),
+                  DropdownMenuItem(
+                    value: PagamentoTipo.credito,
+                    child: Text('Credito'),
+                  ),
+                  DropdownMenuItem(
+                    value: PagamentoTipo.debito,
+                    child: Text('Debito'),
+                  ),
+                  DropdownMenuItem(
+                    value: PagamentoTipo.dinheiro,
+                    child: Text('Dinheiro'),
+                  ),
                   DropdownMenuItem(
                     value: PagamentoTipo.cartaoAlimentacao,
                     child: Text('Cartao Alimentacao'),
@@ -247,7 +387,8 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
                   });
                 },
               ),
-              if (_tipo == 'Despesa' && _pagamentoTipo == PagamentoTipo.credito) ...[
+              if (_tipo == 'Despesa' &&
+                  _pagamentoTipo == PagamentoTipo.credito) ...[
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
                   initialValue: _cartaoCreditoId,
@@ -376,6 +517,27 @@ class _NovaTransacaoPageState extends State<NovaTransacaoPage> {
                 const Text(
                   'Não há categorias disponíveis para este tipo.',
                   style: TextStyle(color: Colors.grey),
+                ),
+              ],
+              if (_tipo == 'Despesa' && !_isEditing) ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _isScanning ? null : _mostrarOpcoesEscanear,
+                    icon: _isScanning
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('📷', style: TextStyle(fontSize: 18)),
+                    label: Text(
+                      _isScanning
+                          ? 'Processando nota...'
+                          : 'Escanear nota fiscal',
+                    ),
+                  ),
                 ),
               ],
               const SizedBox(height: 24),

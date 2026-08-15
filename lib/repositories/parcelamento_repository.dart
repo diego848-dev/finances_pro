@@ -1,47 +1,53 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../core/database/database_helper.dart';
-import '../core/services/payment_integration_service.dart';
+import '../models/pending_launch_model.dart';
 import '../models/parcelamento_model.dart';
-import '../models/transacao_model.dart';
+import 'pending_launch_repository.dart';
 import 'transacao_repository.dart';
 
 class ParcelamentoRepository {
   final DatabaseHelper _databaseHelper = DatabaseHelper.instance;
-  final PaymentIntegrationService _paymentIntegrationService =
-      PaymentIntegrationService();
+  final PendingLaunchRepository _pendingLaunchRepository =
+      PendingLaunchRepository();
 
   Future<int> inserir(ParcelamentoModel parcelamento) async {
     final Database db = await _databaseHelper.database;
     final parcelamentoPronto = _prepararParaPersistencia(parcelamento);
 
-    return await db.insert(
+    final id = await db.insert(
       'parcelamentos',
       parcelamentoPronto.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    DatabaseHelper.instance.notifyChange();
+    return id;
   }
 
   Future<int> editar(ParcelamentoModel parcelamento) async {
     final Database db = await _databaseHelper.database;
     final parcelamentoPronto = _prepararParaPersistencia(parcelamento);
 
-    return await db.update(
+    final updated = await db.update(
       'parcelamentos',
       parcelamentoPronto.toMap(),
       where: 'id = ?',
       whereArgs: [parcelamento.id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return updated;
   }
 
   Future<int> excluir(int id) async {
     final Database db = await _databaseHelper.database;
 
-    return await db.delete(
+    final removed = await db.delete(
       'parcelamentos',
       where: 'id = ?',
       whereArgs: [id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return removed;
   }
 
   Future<List<ParcelamentoModel>> listar() async {
@@ -103,8 +109,8 @@ class ParcelamentoRepository {
     return maps.map((map) => ParcelamentoModel.fromMap(map)).toList();
   }
 
-  /// Gera parcelas pendentes até a data atual, sem duplicidade.
-  /// Retorna o número de transações geradas.
+  /// Gera avisos de parcelas pendentes até a data atual, sem duplicidade.
+  /// Retorna o número de pendências criadas.
   Future<int> processarParcelamentos() async {
     final transacaoRepository = TransacaoRepository();
     final Database db = await _databaseHelper.database;
@@ -130,7 +136,9 @@ class ParcelamentoRepository {
         if (!atual.ativa || atual.encerrado) return;
 
         final diaBase = _normalizarDia(atual.dia);
-        final totalParcelas = atual.totalParcelas <= 0 ? 1 : atual.totalParcelas;
+        final totalParcelas = atual.totalParcelas <= 0
+            ? 1
+            : atual.totalParcelas;
         var parcelaAtual = atual.parcelaAtual < 0 ? 0 : atual.parcelaAtual;
         var proximaParcela =
             _parseDateOnly(atual.proximaParcela) ??
@@ -141,37 +149,46 @@ class ParcelamentoRepository {
 
         while (!proximaParcela.isAfter(hoje) && parcelaAtual < totalParcelas) {
           final dataReferencia = _toDateOnly(proximaParcela);
+          final numeroParcela = parcelaAtual + 1;
 
-          final existe = await transacaoRepository.existeTransacaoAutomaticaNaData(
-            txn,
-            origem: 'parcelamento',
-            descricao: atual.descricao,
-            categoriaId: atual.categoriaId,
-            tipo: atual.tipo,
-            dataReferencia: dataReferencia,
-          );
+          final existe = await transacaoRepository
+              .existeTransacaoAutomaticaNaData(
+                txn,
+                origem: 'parcelamento',
+                descricao: atual.descricao,
+                categoriaId: atual.categoriaId,
+                tipo: atual.tipo,
+                dataReferencia: dataReferencia,
+                valor: atual.valorParcela,
+              );
 
-          if (!existe) {
-            final novaTransacao = TransacaoModel(
-              descricao: atual.descricao,
-              valor: atual.valorParcela,
-              data: dataReferencia,
-              categoriaId: atual.categoriaId,
-              tipo: atual.tipo,
-              formaPagamento: atual.formaPagamento,
-              cartaoCreditoId: atual.cartaoCreditoId,
-              origem: 'parcelamento',
-              recorrente: true,
-            );
+          final existePendente = await _pendingLaunchRepository
+              .existePendenteComExecutor(
+                txn,
+                sourceType: PendingLaunchSourceType.installment,
+                sourceId: id,
+                transactionDate: dataReferencia,
+                installmentNumber: numeroParcela,
+              );
 
-            await txn.insert(
-              'transacoes',
-              novaTransacao.toMap(),
-            );
-
-            await _paymentIntegrationService.aplicarAoCriarTransacao(
-              transacao: novaTransacao,
-              executor: txn,
+          if (!existe && !existePendente) {
+            await _pendingLaunchRepository.inserirComExecutor(
+              txn,
+              PendingLaunchModel(
+                sourceType: PendingLaunchSourceType.installment,
+                status: PendingLaunchStatus.queued,
+                sourceId: id,
+                description: atual.descricao,
+                amount: atual.valorParcela,
+                transactionDate: dataReferencia,
+                categoryId: atual.categoriaId,
+                transactionType: atual.tipo,
+                paymentMethod: atual.formaPagamento,
+                creditCardId: atual.cartaoCreditoId,
+                installmentNumber: numeroParcela,
+                installmentTotal: totalParcelas,
+                createdAt: DateTime.now(),
+              ),
             );
 
             geradas++;
@@ -217,8 +234,12 @@ class ParcelamentoRepository {
         _calcularPrimeiraExecucao(dia: diaBase, referencia: referencia);
     final proximaParcela =
         _parseDateOnly(parcelamento.proximaParcela) ?? primeiraParcela;
-    final totalParcelas = parcelamento.totalParcelas <= 0 ? 1 : parcelamento.totalParcelas;
-    final parcelaAtual = parcelamento.parcelaAtual < 0 ? 0 : parcelamento.parcelaAtual;
+    final totalParcelas = parcelamento.totalParcelas <= 0
+        ? 1
+        : parcelamento.totalParcelas;
+    final parcelaAtual = parcelamento.parcelaAtual < 0
+        ? 0
+        : parcelamento.parcelaAtual;
     final encerrado = parcelaAtual >= totalParcelas || parcelamento.encerrado;
     final ativa = !encerrado && parcelamento.ativa;
 

@@ -53,11 +53,7 @@ class ParcelamentoViewModel extends ChangeNotifier {
   }
 
   Future<void> processarParcelamentos({bool notificarMudancas = true}) async {
-    final geradas = await _repository.processarParcelamentos();
-    if (geradas > 0 && notificarMudancas) {
-      onTransacoesUpdate?.call();
-      onDashboardUpdate?.call();
-    }
+    await _repository.processarParcelamentos();
     await carregarParcelamentos();
   }
 }

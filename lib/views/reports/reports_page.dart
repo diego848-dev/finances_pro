@@ -69,9 +69,9 @@ class _ReportsViewState extends State<_ReportsView>
       if (!mounted) return;
 
       context.read<RelatoriosViewModel>().conectar(
-            transacaoViewModel: context.read<TransacaoViewModel>(),
-            categoriaViewModel: context.read<CategoriaViewModel>(),
-          );
+        transacaoViewModel: context.read<TransacaoViewModel>(),
+        categoriaViewModel: context.read<CategoriaViewModel>(),
+      );
     });
   }
 
@@ -86,31 +86,31 @@ class _ReportsViewState extends State<_ReportsView>
   // Formatação de moeda sem intl
   String _formatCurrency(double value) {
     if (value == 0) return 'R\$ 0,00';
-    
+
     final isNegative = value < 0;
     final absValue = value.abs();
-    
+
     final parts = absValue.toStringAsFixed(2).split('.');
     final integerPart = parts[0];
     final decimalPart = parts[1];
-    
+
     // Adiciona separadores de milhar
     final formattedInteger = _addThousandSeparator(integerPart);
-    
+
     return '${isNegative ? '-' : ''}R\$ $formattedInteger,$decimalPart';
   }
 
   String _addThousandSeparator(String number) {
     final buffer = StringBuffer();
     final length = number.length;
-    
+
     for (int i = 0; i < length; i++) {
       if (i > 0 && (length - i) % 3 == 0) {
         buffer.write('.');
       }
       buffer.write(number[i]);
     }
-    
+
     return buffer.toString();
   }
 
@@ -121,18 +121,21 @@ class _ReportsViewState extends State<_ReportsView>
     final year = date.year;
     final hour = date.hour.toString().padLeft(2, '0');
     final minute = date.minute.toString().padLeft(2, '0');
-    
+
     return '$day/$month/$year $hour:$minute';
   }
 
   String _formatDateShort(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
-    
+
     return '$day/$month';
   }
 
-  void _onPeriodChanged(RelatoriosViewModel viewModel, RelatorioPeriodo periodo) {
+  void _onPeriodChanged(
+    RelatoriosViewModel viewModel,
+    RelatorioPeriodo periodo,
+  ) {
     viewModel.selecionarPeriodo(periodo);
     _pulseController.forward(from: 0);
   }
@@ -173,11 +176,6 @@ class _ReportsViewState extends State<_ReportsView>
         backgroundColor: isDark ? colorScheme.surface : Colors.white,
         foregroundColor: colorScheme.onSurface,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.calendar_month_rounded),
-            tooltip: 'Período personalizado',
-            onPressed: () => _showCustomDatePicker(context),
-          ),
           IconButton(
             icon: const Icon(Icons.share_rounded),
             tooltip: 'Exportar relatório',
@@ -266,15 +264,17 @@ class _ReportsViewState extends State<_ReportsView>
                   Text(
                     'Dashboard Financeiro',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : Colors.grey.shade900,
-                        ),
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.grey.shade900,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'Atualizado ${_formatDate(DateTime.now())}',
                     style: TextStyle(
-                      color: isDark ? Colors.grey.shade500 : Colors.grey.shade500,
+                      color: isDark
+                          ? Colors.grey.shade500
+                          : Colors.grey.shade500,
                       fontSize: 12,
                     ),
                   ),
@@ -286,8 +286,10 @@ class _ReportsViewState extends State<_ReportsView>
               animation: _pulseController,
               builder: (context, child) {
                 return Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: isPositive
@@ -374,7 +376,7 @@ class _ReportsViewState extends State<_ReportsView>
                               color: colorScheme.primary.withValues(alpha: 0.3),
                               blurRadius: 8,
                               offset: const Offset(0, 2),
-                            )
+                            ),
                           ]
                         : null,
                   ),
@@ -384,8 +386,8 @@ class _ReportsViewState extends State<_ReportsView>
                       color: isSelected
                           ? Colors.white
                           : isDark
-                              ? Colors.grey.shade400
-                              : Colors.grey.shade700,
+                          ? Colors.grey.shade400
+                          : Colors.grey.shade700,
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
                     ),
@@ -440,8 +442,8 @@ class _ReportsViewState extends State<_ReportsView>
                 Text(
                   pageTitles[_currentPage],
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const Spacer(),
                 // Navegação
@@ -457,16 +459,18 @@ class _ReportsViewState extends State<_ReportsView>
                       ),
                       onPressed: _currentPage > 0
                           ? () => _pageController.previousPage(
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeInOutCubic,
-                              )
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeInOutCubic,
+                            )
                           : null,
                       iconSize: 28,
                     ),
                     Text(
                       '${_currentPage + 1}/2',
                       style: TextStyle(
-                        color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+                        color: isDark
+                            ? Colors.grey.shade400
+                            : Colors.grey.shade600,
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
                       ),
@@ -480,9 +484,9 @@ class _ReportsViewState extends State<_ReportsView>
                       ),
                       onPressed: _currentPage < 1
                           ? () => _pageController.nextPage(
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeInOutCubic,
-                              )
+                              duration: const Duration(milliseconds: 300),
+                              curve: Curves.easeInOutCubic,
+                            )
                           : null,
                       iconSize: 28,
                     ),
@@ -539,7 +543,9 @@ class _ReportsViewState extends State<_ReportsView>
                     decoration: BoxDecoration(
                       color: isSelected
                           ? colorScheme.primary
-                          : (isDark ? Colors.grey.shade700 : Colors.grey.shade300),
+                          : (isDark
+                                ? Colors.grey.shade700
+                                : Colors.grey.shade300),
                       borderRadius: BorderRadius.circular(99),
                     ),
                   ),
@@ -579,14 +585,17 @@ class _ReportsViewState extends State<_ReportsView>
           children: [
             Row(
               children: [
-                Icon(Icons.summarize_rounded,
-                    color: colorScheme.primary, size: 22),
+                Icon(
+                  Icons.summarize_rounded,
+                  color: colorScheme.primary,
+                  size: 22,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   'Resumo do Período',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
@@ -661,9 +670,7 @@ class _ReportsViewState extends State<_ReportsView>
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: color.withValues(alpha: 0.1),
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -745,42 +752,49 @@ class _ReportsViewState extends State<_ReportsView>
                 Text(
                   'Análise Inteligente',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const Spacer(),
-                Icon(Icons.psychology_rounded,
-                    color: Colors.amber.shade400, size: 20),
+                Icon(
+                  Icons.psychology_rounded,
+                  color: Colors.amber.shade400,
+                  size: 20,
+                ),
               ],
             ),
             const SizedBox(height: 16),
-            ...insights.map((insight) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: insight.color.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(insight.icon, size: 16, color: insight.color),
+            ...insights.map(
+              (insight) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: insight.color.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          insight.message,
-                          style: TextStyle(
-                            color: isDark ? Colors.grey.shade300 : Colors.grey.shade700,
-                            fontSize: 13,
-                            height: 1.4,
-                          ),
+                      child: Icon(insight.icon, size: 16, color: insight.color),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        insight.message,
+                        style: TextStyle(
+                          color: isDark
+                              ? Colors.grey.shade300
+                              : Colors.grey.shade700,
+                          fontSize: 13,
+                          height: 1.4,
                         ),
                       ),
-                    ],
-                  ),
-                )),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -792,74 +806,96 @@ class _ReportsViewState extends State<_ReportsView>
 
     // Saldo positivo/negativo
     if (viewModel.saldoFinal > 0) {
-      insights.add(_Insight(
-        icon: Icons.trending_up_rounded,
-        color: Colors.green,
-        message: '✅ Seu saldo está positivo: ${viewModel.saldoFinalFormat}',
-      ));
+      insights.add(
+        _Insight(
+          icon: Icons.trending_up_rounded,
+          color: Colors.green,
+          message: '✅ Seu saldo está positivo: ${viewModel.saldoFinalFormat}',
+        ),
+      );
     } else if (viewModel.saldoFinal < 0) {
-      insights.add(_Insight(
-        icon: Icons.warning_amber_rounded,
-        color: Colors.orange,
-        message: '⚠️ Atenção: Seu saldo está negativo.',
-      ));
+      insights.add(
+        _Insight(
+          icon: Icons.warning_amber_rounded,
+          color: Colors.orange,
+          message: '⚠️ Atenção: Seu saldo está negativo.',
+        ),
+      );
     } else {
-      insights.add(_Insight(
-        icon: Icons.info_outline_rounded,
-        color: Colors.blue,
-        message: 'ℹ️ Seu saldo está zerado no período.',
-      ));
+      insights.add(
+        _Insight(
+          icon: Icons.info_outline_rounded,
+          color: Colors.blue,
+          message: 'ℹ️ Seu saldo está zerado no período.',
+        ),
+      );
     }
 
     // Categoria com maior gasto
     if (viewModel.resumoCategorias.isNotEmpty) {
       final maior = viewModel.resumoCategorias.first;
-      insights.add(_Insight(
-        icon: Icons.pie_chart_rounded,
-        color: Colors.blue,
-        message: '📊 ${maior.nomeCategoria} representa ${maior.percentualSobreTotal.toStringAsFixed(0)}% dos gastos.',
-      ));
+      insights.add(
+        _Insight(
+          icon: Icons.pie_chart_rounded,
+          color: Colors.blue,
+          message:
+              '📊 ${maior.nomeCategoria} representa ${maior.percentualSobreTotal.toStringAsFixed(0)}% dos gastos.',
+        ),
+      );
     }
 
     // Média diária
     final dias = viewModel.saldoEvolucao.length;
     if (dias > 0 && viewModel.totalDespesas > 0) {
       final mediaDiaria = viewModel.totalDespesas / dias;
-      insights.add(_Insight(
-        icon: Icons.calculate_rounded,
-        color: Colors.purple,
-        message: '💰 Média diária de gastos: ${_formatCurrency(mediaDiaria)}',
-      ));
+      insights.add(
+        _Insight(
+          icon: Icons.calculate_rounded,
+          color: Colors.purple,
+          message: '💰 Média diária de gastos: ${_formatCurrency(mediaDiaria)}',
+        ),
+      );
     }
 
     // Comparação receitas vs despesas
     if (viewModel.totalReceitas > 0 && viewModel.totalDespesas > 0) {
       if (viewModel.totalReceitas > viewModel.totalDespesas) {
         final economia = viewModel.totalReceitas - viewModel.totalDespesas;
-        final percentual = ((economia / viewModel.totalReceitas) * 100).toStringAsFixed(0);
-        insights.add(_Insight(
-          icon: Icons.savings_rounded,
-          color: Colors.teal,
-          message: '💎 Você economizou ${_formatCurrency(economia)} ($percentual%)',
-        ));
+        final percentual = ((economia / viewModel.totalReceitas) * 100)
+            .toStringAsFixed(0);
+        insights.add(
+          _Insight(
+            icon: Icons.savings_rounded,
+            color: Colors.teal,
+            message:
+                '💎 Você economizou ${_formatCurrency(economia)} ($percentual%)',
+          ),
+        );
       } else if (viewModel.totalDespesas > viewModel.totalReceitas) {
         final excesso = viewModel.totalDespesas - viewModel.totalReceitas;
-        final percentual = ((excesso / viewModel.totalReceitas) * 100).toStringAsFixed(0);
-        insights.add(_Insight(
-          icon: Icons.warning_amber_rounded,
-          color: Colors.red,
-          message: '⚠️ Gastos excederam receitas em ${_formatCurrency(excesso)} ($percentual%)',
-        ));
+        final percentual = ((excesso / viewModel.totalReceitas) * 100)
+            .toStringAsFixed(0);
+        insights.add(
+          _Insight(
+            icon: Icons.warning_amber_rounded,
+            color: Colors.red,
+            message:
+                '⚠️ Gastos excederam receitas em ${_formatCurrency(excesso)} ($percentual%)',
+          ),
+        );
       }
     }
 
     // Número de categorias
     if (viewModel.resumoCategorias.length > 5) {
-      insights.add(_Insight(
-        icon: Icons.category_rounded,
-        color: Colors.indigo,
-        message: '📋 Você tem gastos em ${viewModel.resumoCategorias.length} categorias diferentes.',
-      ));
+      insights.add(
+        _Insight(
+          icon: Icons.category_rounded,
+          color: Colors.indigo,
+          message:
+              '📋 Você tem gastos em ${viewModel.resumoCategorias.length} categorias diferentes.',
+        ),
+      );
     }
 
     return insights;
@@ -891,14 +927,17 @@ class _ReportsViewState extends State<_ReportsView>
           children: [
             Row(
               children: [
-                Icon(Icons.history_rounded,
-                    color: colorScheme.primary, size: 22),
+                Icon(
+                  Icons.history_rounded,
+                  color: colorScheme.primary,
+                  size: 22,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   'Últimas Transações',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
@@ -906,7 +945,9 @@ class _ReportsViewState extends State<_ReportsView>
             ...transactions.map((t) {
               final isReceita = t.tipo == 'Receita';
               final date = DateTime.tryParse(t.data);
-              final formattedDate = date != null ? _formatDateShort(date) : 'N/A';
+              final formattedDate = date != null
+                  ? _formatDateShort(date)
+                  : 'N/A';
 
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -916,7 +957,8 @@ class _ReportsViewState extends State<_ReportsView>
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: (isReceita ? Colors.green : Colors.red).withValues(alpha: 0.1),
+                        color: (isReceita ? Colors.green : Colors.red)
+                            .withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
@@ -936,7 +978,9 @@ class _ReportsViewState extends State<_ReportsView>
                             t.descricao,
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
-                              color: isDark ? Colors.grey.shade200 : Colors.grey.shade800,
+                              color: isDark
+                                  ? Colors.grey.shade200
+                                  : Colors.grey.shade800,
                               fontSize: 14,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -944,7 +988,9 @@ class _ReportsViewState extends State<_ReportsView>
                           Text(
                             formattedDate,
                             style: TextStyle(
-                              color: isDark ? Colors.grey.shade500 : Colors.grey.shade500,
+                              color: isDark
+                                  ? Colors.grey.shade500
+                                  : Colors.grey.shade500,
                               fontSize: 12,
                             ),
                           ),
@@ -999,24 +1045,52 @@ class _ReportsViewState extends State<_ReportsView>
           children: [
             Text(
               'Resumo Financeiro',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
-            _buildFooterRow('Saldo',
-                viewModel.saldoFinal >= 0 ? 'Positivo' : 'Negativo',
-                viewModel.saldoFinal >= 0 ? Colors.green : Colors.red, isDark),
+            _buildFooterRow(
+              'Saldo',
+              viewModel.saldoFinal >= 0 ? 'Positivo' : 'Negativo',
+              viewModel.saldoFinal >= 0 ? Colors.green : Colors.red,
+              isDark,
+            ),
             const Divider(height: 20),
-            _buildFooterRow('Receitas', viewModel.totalReceitasFormat, Colors.green, isDark),
+            _buildFooterRow(
+              'Receitas',
+              viewModel.totalReceitasFormat,
+              Colors.green,
+              isDark,
+            ),
             const Divider(height: 20),
-            _buildFooterRow('Despesas', viewModel.totalDespesasFormat, Colors.red, isDark),
+            _buildFooterRow(
+              'Despesas',
+              viewModel.totalDespesasFormat,
+              Colors.red,
+              isDark,
+            ),
             const Divider(height: 20),
-            _buildFooterRow('Economia', '$percentualEconomia%', Colors.blue, isDark),
+            _buildFooterRow(
+              'Economia',
+              '$percentualEconomia%',
+              Colors.blue,
+              isDark,
+            ),
             const Divider(height: 20),
-            _buildFooterRow('Maior Categoria', maiorCategoria, Colors.orange, isDark),
+            _buildFooterRow(
+              'Maior Categoria',
+              maiorCategoria,
+              Colors.orange,
+              isDark,
+            ),
             const Divider(height: 20),
-            _buildFooterRow('Transações', '${viewModel.ultimasTransacoes.length}', Colors.purple, isDark),
+            _buildFooterRow(
+              'Transações',
+              '${viewModel.ultimasTransacoes.length}',
+              Colors.purple,
+              isDark,
+            ),
             const SizedBox(height: 16),
             Center(
               child: Text(
@@ -1142,40 +1216,27 @@ class _ReportsViewState extends State<_ReportsView>
           children: [
             Text(
               'Exportar Relatório',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 24),
-            ListTile(
-              leading: const Icon(Icons.picture_as_pdf_rounded),
-              title: const Text('Documento PDF'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.pop(context),
-            ),
             ListTile(
               leading: const Icon(Icons.table_chart_rounded),
               title: const Text('Planilha Excel'),
               trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.pop(context),
-            ),
-            ListTile(
-              leading: const Icon(Icons.image_rounded),
-              title: const Text('Imagem PNG'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.pop(context),
+              onTap: () {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Exportação para Excel selecionada.'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  void _showCustomDatePicker(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Em breve: período personalizado'),
-        behavior: SnackBarBehavior.floating,
       ),
     );
   }

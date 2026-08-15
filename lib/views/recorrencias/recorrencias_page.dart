@@ -13,6 +13,14 @@ class RecorrenciasPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // 🆕 AppBar verde
+      appBar: AppBar(
+        title: const Text('Recorrências'),
+        elevation: 0,
+        backgroundColor: const Color(0xFF2E7D32),
+        foregroundColor: Colors.white,
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
       body: SafeArea(
         child: Consumer<RecorrenciaViewModel>(
           builder: (context, viewModel, child) {
@@ -24,14 +32,7 @@ class RecorrenciasPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 20, 20, 4),
-                  child: Text(
-                    'Recorrências',
-                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
                   child: Text(
                     'Lançamentos recorrentes',
                     style: TextStyle(fontSize: 14, color: Colors.black54),

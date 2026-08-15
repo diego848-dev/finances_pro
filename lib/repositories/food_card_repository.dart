@@ -15,26 +15,36 @@ class FoodCardRepository {
           : card.dataCriacao,
     );
 
-    return db.insert(
+    final id = await db.insert(
       'food_cards',
       prepared.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    DatabaseHelper.instance.notifyChange();
+    return id;
   }
 
   Future<int> atualizar(FoodCardModel card) async {
     final db = await _databaseHelper.database;
-    return db.update(
+    final updated = await db.update(
       'food_cards',
       card.toMap(),
       where: 'id = ?',
       whereArgs: [card.id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return updated;
   }
 
   Future<int> excluir(int id) async {
     final db = await _databaseHelper.database;
-    return db.delete('food_cards', where: 'id = ?', whereArgs: [id]);
+    final removed = await db.delete(
+      'food_cards',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    DatabaseHelper.instance.notifyChange();
+    return removed;
   }
 
   Future<List<FoodCardModel>> listar() async {
@@ -54,7 +64,10 @@ class FoodCardRepository {
     return rows.map(FoodCardModel.fromMap).toList();
   }
 
-  Future<FoodCardModel?> buscarPorId(int id, {DatabaseExecutor? executor}) async {
+  Future<FoodCardModel?> buscarPorId(
+    int id, {
+    DatabaseExecutor? executor,
+  }) async {
     final db = executor ?? await _databaseHelper.database;
     final rows = await db.query(
       'food_cards',
@@ -86,6 +99,7 @@ class FoodCardRepository {
       where: 'id = ?',
       whereArgs: [cardId],
     );
+    DatabaseHelper.instance.notifyChange();
   }
 
   Future<void> atualizarUltimaRecargaCompetencia(
@@ -100,5 +114,6 @@ class FoodCardRepository {
       where: 'id = ?',
       whereArgs: [cardId],
     );
+    DatabaseHelper.instance.notifyChange();
   }
 }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../viewmodels/dashboard_viewmodel.dart';
 import 'dashboard/dashboard_page.dart';
+import 'notifications/pending_launch_notice_host.dart';
 import 'transactions/transactions_page.dart';
 import 'recorrencias/recorrencias_page.dart';
 import 'reports/reports_page.dart';
@@ -29,7 +30,12 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: _pages[_currentIndex],
+      body: Stack(
+        children: [
+          Positioned.fill(child: _pages[_currentIndex]),
+          const Positioned.fill(child: PendingLaunchNoticeHost()),
+        ],
+      ),
 
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
@@ -54,22 +60,18 @@ class _MainScreenState extends State<MainScreen> {
             icon: Icon(Icons.dashboard),
             label: 'Dashboard',
           ),
-
           BottomNavigationBarItem(
             icon: Icon(Icons.account_balance_wallet),
             label: 'Lançamentos',
           ),
-
           BottomNavigationBarItem(
             icon: Icon(Icons.autorenew),
             label: 'Recorrências',
           ),
-
           BottomNavigationBarItem(
             icon: Icon(Icons.bar_chart),
             label: 'Relatórios',
           ),
-
           BottomNavigationBarItem(
             icon: Icon(Icons.settings),
             label: 'Configurações',

@@ -1,47 +1,53 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../core/database/database_helper.dart';
-import '../core/services/payment_integration_service.dart';
+import '../models/pending_launch_model.dart';
 import '../models/recorrencia_model.dart';
-import '../models/transacao_model.dart';
+import 'pending_launch_repository.dart';
 import 'transacao_repository.dart';
 
 class RecorrenciaRepository {
   final DatabaseHelper _databaseHelper = DatabaseHelper.instance;
-  final PaymentIntegrationService _paymentIntegrationService =
-      PaymentIntegrationService();
+  final PendingLaunchRepository _pendingLaunchRepository =
+      PendingLaunchRepository();
 
   Future<int> inserir(RecorrenciaModel recorrencia) async {
     final Database db = await _databaseHelper.database;
     final recorrenciaPronta = _prepararParaPersistencia(recorrencia);
 
-    return await db.insert(
+    final id = await db.insert(
       'recorrencias',
       recorrenciaPronta.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    DatabaseHelper.instance.notifyChange();
+    return id;
   }
 
   Future<int> atualizar(RecorrenciaModel recorrencia) async {
     final Database db = await _databaseHelper.database;
     final recorrenciaPronta = _prepararParaPersistencia(recorrencia);
 
-    return await db.update(
+    final updated = await db.update(
       'recorrencias',
       recorrenciaPronta.toMap(),
       where: 'id = ?',
       whereArgs: [recorrencia.id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return updated;
   }
 
   Future<int> excluir(int id) async {
     final Database db = await _databaseHelper.database;
 
-    return await db.delete(
+    final removed = await db.delete(
       'recorrencias',
       where: 'id = ?',
       whereArgs: [id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return removed;
   }
 
   Future<List<RecorrenciaModel>> listar() async {
@@ -104,8 +110,8 @@ class RecorrenciaRepository {
     return maps.map((map) => RecorrenciaModel.fromMap(map)).toList();
   }
 
-  /// Verifica recorrências ativas e gera tudo que estiver pendente até hoje.
-  /// Retorna o número de transações criadas.
+  /// Verifica recorrências ativas e cria avisos pendentes até hoje.
+  /// Retorna o número de pendências criadas.
   Future<int> processarRecorrencias() async {
     final transacaoRepository = TransacaoRepository();
     final Database db = await _databaseHelper.database;
@@ -140,37 +146,42 @@ class RecorrenciaRepository {
         while (!proximaExecucao.isAfter(hoje)) {
           final dataReferencia = _toDateOnly(proximaExecucao);
 
-          final existe = await transacaoRepository.existeTransacaoAutomaticaNaData(
-            txn,
-            origem: 'recorrencia',
-            descricao: atual.descricao,
-            categoriaId: atual.categoriaId,
-            tipo: atual.tipo,
-            dataReferencia: dataReferencia,
-          );
+          final existe = await transacaoRepository
+              .existeTransacaoAutomaticaNaData(
+                txn,
+                origem: 'recorrencia',
+                descricao: atual.descricao,
+                categoriaId: atual.categoriaId,
+                tipo: atual.tipo,
+                dataReferencia: dataReferencia,
+                valor: atual.valor,
+              );
 
-          if (!existe) {
-            final novaTransacao = TransacaoModel(
-              descricao: atual.descricao,
-              valor: atual.valor,
-              data: dataReferencia,
-              categoriaId: atual.categoriaId,
-              tipo: atual.tipo,
-              formaPagamento: atual.formaPagamento,
-              cartaoCreditoId: atual.cartaoCreditoId,
-              foodCardId: atual.foodCardId,
-              origem: 'recorrencia',
-              recorrente: true,
-            );
+          final existePendente = await _pendingLaunchRepository
+              .existePendenteComExecutor(
+                txn,
+                sourceType: PendingLaunchSourceType.recurring,
+                sourceId: id,
+                transactionDate: dataReferencia,
+              );
 
-            await txn.insert(
-              'transacoes',
-              novaTransacao.toMap(),
-            );
-
-            await _paymentIntegrationService.aplicarAoCriarTransacao(
-              transacao: novaTransacao,
-              executor: txn,
+          if (!existe && !existePendente) {
+            await _pendingLaunchRepository.inserirComExecutor(
+              txn,
+              PendingLaunchModel(
+                sourceType: PendingLaunchSourceType.recurring,
+                status: PendingLaunchStatus.queued,
+                sourceId: id,
+                description: atual.descricao,
+                amount: atual.valor,
+                transactionDate: dataReferencia,
+                categoryId: atual.categoriaId,
+                transactionType: atual.tipo,
+                paymentMethod: atual.formaPagamento,
+                creditCardId: atual.cartaoCreditoId,
+                foodCardId: atual.foodCardId,
+                createdAt: DateTime.now(),
+              ),
             );
 
             geradas++;
@@ -189,10 +200,7 @@ class RecorrenciaRepository {
 
         await txn.update(
           'recorrencias',
-          {
-            'proximaExecucao': _toDateOnly(proximaExecucao),
-            'dia': diaBase,
-          },
+          {'proximaExecucao': _toDateOnly(proximaExecucao), 'dia': diaBase},
           where: 'id = ?',
           whereArgs: [id],
         );

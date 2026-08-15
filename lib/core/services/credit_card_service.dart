@@ -51,6 +51,10 @@ class CreditCardService {
 
     final parcelas = quantidadeParcelas <= 0 ? 1 : quantidadeParcelas;
     final valorParcela = valorTotal / parcelas;
+    final competenciaInicialDate = _competenciaInicialCompra(
+      dataCompra,
+      card.diaFechamento,
+    );
 
     await _cardRepository.ajustarLimiteUtilizado(
       cartaoId,
@@ -62,7 +66,10 @@ class CreditCardService {
     final createdInstallments = <CreditCardInstallmentModel>[];
 
     for (var numero = 1; numero <= parcelas; numero++) {
-      final competenciaDate = _adicionarMeses(dataCompra, numero - 1);
+      final competenciaDate = _adicionarMeses(
+        competenciaInicialDate,
+        numero - 1,
+      );
       final competencia = _competencia(competenciaDate);
       final fechamento = _fechamento(card.diaFechamento, competenciaDate);
       final vencimento = _vencimento(card.diaVencimento, competenciaDate);
@@ -105,10 +112,7 @@ class CreditCardService {
       );
 
       createdInstallments.add(
-        CreditCardInstallmentModel.fromMap({
-          ...installment.toMap(),
-          'id': id,
-        }),
+        CreditCardInstallmentModel.fromMap({...installment.toMap(), 'id': id}),
       );
     }
 
@@ -116,6 +120,68 @@ class CreditCardService {
       invoices: createdInvoices,
       installments: createdInstallments,
     );
+  }
+
+  Future<void> reverterCompra({
+    required int cartaoId,
+    required String descricao,
+    required DateTime dataCompra,
+    required double valorTotal,
+    required int quantidadeParcelas,
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor;
+    final parcelas = quantidadeParcelas <= 0 ? 1 : quantidadeParcelas;
+    final card = await _cardRepository.buscarPorId(cartaoId, executor: db);
+    final competenciaInicial = _competencia(
+      _competenciaInicialCompra(dataCompra, card?.diaFechamento ?? 31),
+    );
+
+    final installments = await _invoiceRepository.buscarParcelasPorCompra(
+      cartaoId: cartaoId,
+      descricaoCompra: descricao,
+      quantidade: parcelas,
+      competenciaInicial: competenciaInicial,
+      valorTotal: valorTotal,
+      executor: db,
+    );
+
+    var limiteARestituir = 0.0;
+    for (final installment in installments) {
+      await _invoiceRepository.decrementarValorFatura(
+        cartaoId,
+        installment.competencia,
+        installment.valor,
+        executor: db,
+      );
+      if (installment.status == CreditCardInstallmentStatus.aberta) {
+        limiteARestituir += installment.valor;
+      }
+    }
+
+    if (installments.isNotEmpty) {
+      final ids = installments
+          .map((installment) => installment.id)
+          .whereType<int>()
+          .toList();
+      await _invoiceRepository.excluirParcelasPorIds(ids, executor: db);
+
+      final invoiceIds = installments.map((i) => i.invoiceId).toSet();
+      for (final invoiceId in invoiceIds) {
+        await _invoiceRepository.limparFaturaSeVazia(invoiceId, executor: db);
+      }
+    }
+
+    final ajusteLimite = installments.isNotEmpty
+        ? limiteARestituir
+        : valorTotal;
+    if (ajusteLimite > 0) {
+      await _cardRepository.ajustarLimiteUtilizado(
+        cartaoId,
+        -ajusteLimite,
+        executor: db,
+      );
+    }
   }
 
   Future<CreditCardInvoiceModel> criarFaturaManual({
@@ -163,7 +229,10 @@ class CreditCardService {
     DatabaseExecutor? executor,
   }) async {
     final db = executor;
-    final invoice = await _invoiceRepository.buscarPorId(invoiceId, executor: db);
+    final invoice = await _invoiceRepository.buscarPorId(
+      invoiceId,
+      executor: db,
+    );
     if (invoice == null) {
       throw StateError('Fatura nao encontrada.');
     }
@@ -212,7 +281,9 @@ class CreditCardService {
     final db = executor;
     final hoje = referencia ?? DateTime.now();
     final hojeDate = DateTime(hoje.year, hoje.month, hoje.day);
-    final pendentes = await _invoiceRepository.listarFaturasPendentes(executor: db);
+    final pendentes = await _invoiceRepository.listarFaturasPendentes(
+      executor: db,
+    );
     var processadas = 0;
 
     for (final invoice in pendentes) {
@@ -231,7 +302,10 @@ class CreditCardService {
       final saldo = invoice.saldoDevedor;
       if (saldo <= 0) continue;
 
-      final card = await _cardRepository.buscarPorId(invoice.cartaoId, executor: db);
+      final card = await _cardRepository.buscarPorId(
+        invoice.cartaoId,
+        executor: db,
+      );
       if (card == null) continue;
 
       final proximaCompetenciaDate = _adicionarMeses(
@@ -249,11 +323,12 @@ class CreditCardService {
         executor: db,
       );
 
-      final proximaFatura = await _invoiceRepository.buscarPorCartaoECompetencia(
-        invoice.cartaoId,
-        proximaCompetencia,
-        executor: db,
-      );
+      final proximaFatura = await _invoiceRepository
+          .buscarPorCartaoECompetencia(
+            invoice.cartaoId,
+            proximaCompetencia,
+            executor: db,
+          );
 
       if (proximaFatura != null) {
         await _invoiceRepository.inserirParcela(
@@ -291,7 +366,10 @@ class CreditCardService {
     DatabaseExecutor? executor,
   }) async {
     final db = executor;
-    final invoice = await _invoiceRepository.buscarPorId(invoiceId, executor: db);
+    final invoice = await _invoiceRepository.buscarPorId(
+      invoiceId,
+      executor: db,
+    );
     if (invoice == null) {
       throw StateError('Fatura nao encontrada.');
     }
@@ -306,7 +384,10 @@ class CreditCardService {
       throw StateError('Saldo devedor invalido para parcelamento.');
     }
 
-    final card = await _cardRepository.buscarPorId(invoice.cartaoId, executor: db);
+    final card = await _cardRepository.buscarPorId(
+      invoice.cartaoId,
+      executor: db,
+    );
     if (card == null) {
       throw StateError('Cartao nao encontrado.');
     }
@@ -332,11 +413,12 @@ class CreditCardService {
         executor: db,
       );
 
-      final faturaDestino = await _invoiceRepository.buscarPorCartaoECompetencia(
-        invoice.cartaoId,
-        competencia,
-        executor: db,
-      );
+      final faturaDestino = await _invoiceRepository
+          .buscarPorCartaoECompetencia(
+            invoice.cartaoId,
+            competencia,
+            executor: db,
+          );
 
       if (faturaDestino == null) continue;
 
@@ -369,12 +451,16 @@ class CreditCardService {
     DatabaseExecutor? executor,
   }) async {
     final db = executor;
-    final invoice = await _invoiceRepository.buscarPorId(invoiceId, executor: db);
+    final invoice = await _invoiceRepository.buscarPorId(
+      invoiceId,
+      executor: db,
+    );
     if (invoice == null) {
       throw StateError('Fatura nao encontrada.');
     }
 
-    final deveAjustarLimite = invoice.status != CreditCardInvoiceStatus.paga &&
+    final deveAjustarLimite =
+        invoice.status != CreditCardInvoiceStatus.paga &&
         invoice.status != CreditCardInvoiceStatus.rolada &&
         invoice.status != CreditCardInvoiceStatus.parcelada;
 
@@ -415,6 +501,31 @@ class CreditCardService {
     final ano = data.year.toString().padLeft(4, '0');
     final mes = data.month.toString().padLeft(2, '0');
     return '$ano-$mes';
+  }
+
+  DateTime _competenciaInicialCompra(DateTime dataCompra, int diaFechamento) {
+    final fechamentoNoMes = _normalizarDiaNoMes(
+      dataCompra.year,
+      dataCompra.month,
+      diaFechamento,
+    );
+    final dataNormalizada = DateTime(
+      dataCompra.year,
+      dataCompra.month,
+      dataCompra.day,
+    );
+
+    if (dataNormalizada.isAfter(fechamentoNoMes)) {
+      return DateTime(dataCompra.year, dataCompra.month + 1, 1);
+    }
+
+    return DateTime(dataCompra.year, dataCompra.month, 1);
+  }
+
+  DateTime _normalizarDiaNoMes(int ano, int mes, int dia) {
+    final ultimoDiaMes = DateTime(ano, mes + 1, 0).day;
+    final diaNormalizado = dia > ultimoDiaMes ? ultimoDiaMes : dia;
+    return DateTime(ano, mes, diaNormalizado);
   }
 
   String _toDateOnly(DateTime data) {

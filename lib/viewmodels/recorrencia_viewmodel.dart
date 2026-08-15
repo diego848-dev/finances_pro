@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/recorrencia_model.dart';
@@ -14,8 +16,16 @@ class RecorrenciaViewModel extends ChangeNotifier {
 
   final VoidCallback? onTransacoesUpdate;
   final VoidCallback? onDashboardUpdate;
+  final VoidCallback? onPendingLaunchesUpdate;
 
-  RecorrenciaViewModel({this.onTransacoesUpdate, this.onDashboardUpdate});
+  Timer? _foregroundMonitor;
+  bool _isProcessing = false;
+
+  RecorrenciaViewModel({
+    this.onTransacoesUpdate,
+    this.onDashboardUpdate,
+    this.onPendingLaunchesUpdate,
+  });
 
   Future<void> carregarRecorrencias() async {
     _isLoading = true;
@@ -29,12 +39,12 @@ class RecorrenciaViewModel extends ChangeNotifier {
 
   Future<void> adicionarRecorrencia(RecorrenciaModel recorrencia) async {
     await _repository.inserir(recorrencia);
-    await carregarRecorrencias();
+    await processarRecorrencias();
   }
 
   Future<void> editarRecorrencia(RecorrenciaModel recorrencia) async {
     await _repository.atualizar(recorrencia);
-    await carregarRecorrencias();
+    await processarRecorrencias();
   }
 
   Future<void> excluirRecorrencia(int id) async {
@@ -44,7 +54,7 @@ class RecorrenciaViewModel extends ChangeNotifier {
 
   Future<void> ativarRecorrencia(int id) async {
     await _repository.ativar(id);
-    await carregarRecorrencias();
+    await processarRecorrencias();
   }
 
   Future<void> desativarRecorrencia(int id) async {
@@ -52,14 +62,40 @@ class RecorrenciaViewModel extends ChangeNotifier {
     await carregarRecorrencias();
   }
 
-  /// Processa recorrências ativas e gera transações pendentes para o mês atual.
-  /// Se transações foram geradas, notifica TransacaoViewModel e DashboardViewModel.
+  /// Processa recorrências ativas e cria avisos pendentes.
   Future<void> processarRecorrencias({bool notificarMudancas = true}) async {
-    final geradas = await _repository.processarRecorrencias();
-    if (geradas > 0 && notificarMudancas) {
-      onTransacoesUpdate?.call();
-      onDashboardUpdate?.call();
+    if (_isProcessing) return;
+
+    _isProcessing = true;
+    try {
+      final geradas = await _repository.processarRecorrencias();
+      await carregarRecorrencias();
+
+      if (geradas > 0) {
+        onPendingLaunchesUpdate?.call();
+      }
+    } finally {
+      _isProcessing = false;
     }
-    await carregarRecorrencias();
+  }
+
+  /// Retorna a quantidade de transações geradas (sem notificar)
+  Future<int> processarRecorrenciasGetCount() async {
+    return await _repository.processarRecorrencias();
+  }
+
+  void startForegroundMonitoring({
+    Duration interval = const Duration(minutes: 1),
+  }) {
+    _foregroundMonitor?.cancel();
+    _foregroundMonitor = Timer.periodic(interval, (_) async {
+      await processarRecorrencias(notificarMudancas: false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _foregroundMonitor?.cancel();
+    super.dispose();
   }
 }

@@ -15,11 +15,13 @@ class CreditCardRepository {
           ? DateTime.now().toIso8601String()
           : card.dataCriacao,
     );
-    return db.insert(
+    final id = await db.insert(
       'credit_cards',
       prepared.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    DatabaseHelper.instance.notifyChange();
+    return id;
   }
 
   Future<int> atualizar(CreditCardModel card) async {
@@ -27,17 +29,25 @@ class CreditCardRepository {
     final prepared = card.copyWith(
       limiteUtilizado: card.limiteUtilizado < 0 ? 0 : card.limiteUtilizado,
     );
-    return db.update(
+    final updated = await db.update(
       'credit_cards',
       prepared.toMap(),
       where: 'id = ?',
       whereArgs: [card.id],
     );
+    DatabaseHelper.instance.notifyChange();
+    return updated;
   }
 
   Future<int> excluir(int id) async {
     final db = await _databaseHelper.database;
-    return db.delete('credit_cards', where: 'id = ?', whereArgs: [id]);
+    final removed = await db.delete(
+      'credit_cards',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    DatabaseHelper.instance.notifyChange();
+    return removed;
   }
 
   Future<List<CreditCardModel>> listar() async {
@@ -60,7 +70,10 @@ class CreditCardRepository {
     return maps.map(CreditCardModel.fromMap).toList();
   }
 
-  Future<CreditCardModel?> buscarPorId(int id, {DatabaseExecutor? executor}) async {
+  Future<CreditCardModel?> buscarPorId(
+    int id, {
+    DatabaseExecutor? executor,
+  }) async {
     final db = executor ?? await _databaseHelper.database;
     final maps = await db.query(
       'credit_cards',
@@ -81,7 +94,9 @@ class CreditCardRepository {
     final card = await buscarPorId(cardId, executor: db);
     if (card == null) return;
 
-    final novoUtilizado = (card.limiteUtilizado + delta).clamp(0, card.limiteTotal).toDouble();
+    final novoUtilizado = (card.limiteUtilizado + delta)
+        .clamp(0, card.limiteTotal)
+        .toDouble();
 
     await db.update(
       'credit_cards',
@@ -89,6 +104,7 @@ class CreditCardRepository {
       where: 'id = ?',
       whereArgs: [cardId],
     );
+    DatabaseHelper.instance.notifyChange();
   }
 
   Future<Map<String, double>> resumirLimites() async {
@@ -103,10 +119,6 @@ class CreditCardRepository {
       disponivel += card.limiteDisponivel;
     }
 
-    return {
-      'total': total,
-      'utilizado': utilizado,
-      'disponivel': disponivel,
-    };
+    return {'total': total, 'utilizado': utilizado, 'disponivel': disponivel};
   }
 }
